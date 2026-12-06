@@ -61,8 +61,17 @@ const Meetups = defineTable({
     atMetaUri: column.text({ optional: true }),  // at:// URI of tech.devrelish.event.meta
     atMetaCid: column.text({ optional: true }),  // CID of the meta record
     adopted: column.boolean({ default: false }), // event record came from another app; we don't own it
+    lumaUrl: column.text({ optional: true }),
+    lumaUid: column.text({ optional: true }),
+    lumaStartsAt: column.text({ optional: true }), // UTC instant or all-day date
+    lumaEndsAt: column.text({ optional: true }),
+    lumaTimeZone: column.text({ optional: true }),
     createdAt: column.date({ default: NOW }),
   },
+  indexes: [
+    { name: "meetups_group_luma_url", on: ["groupId", "lumaUrl"], unique: true },
+    { name: "meetups_group_luma_uid", on: ["groupId", "lumaUid"], unique: true },
+  ],
 });
 
 const RSVPs = defineTable({

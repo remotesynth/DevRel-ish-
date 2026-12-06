@@ -144,6 +144,7 @@ const categories = [...categoryTally.entries()]
                 mode={m.mode} venue={m.venue} address={m.address} city={m.city} country={m.country}
                 eventContext={m.eventContext} capacity={m.capacity}
                 rsvpCount={rsvpCounts[m.id] ?? 0} groupName={group.name}
+                lumaUrl={m.lumaUrl} lumaStartsAt={m.lumaStartsAt}
               />
             );
           })}

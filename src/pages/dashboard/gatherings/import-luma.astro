@@ -1,0 +1,50 @@
+---
+import { and, db, eq, Groups } from "astro:db";
+import ImportLumaForm from "../../../components/meetups/ImportLumaForm";
+import DashboardLayout from "../../../layouts/DashboardLayout.astro";
+import { normalizeTimeZone } from "../../../lib/timezone";
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/auth/login");
+if (!user.groupId) return Astro.redirect("/dashboard");
+
+const [group] = await db.select().from(Groups).where(and(eq(Groups.id, user.groupId), eq(Groups.status, "active")));
+if (!group) return Astro.redirect("/dashboard");
+---
+
+<DashboardLayout title="Import from Luma">
+  <div class="luma-import">
+    <a href="/dashboard/gatherings" class="luma-back">← Back to gatherings</a>
+    <header>
+      <div class="luma-title"><h1>Import from Luma</h1><span class="luma-experimental">Experimental</span></div>
+      <p>Publish Luma events for <strong>{group.name}</strong>. Guests register on Luma.</p>
+      <p class="form-hint">This is a one-time import. Future changes on Luma require a manual update on DevRel(ish).</p>
+    </header>
+    <ImportLumaForm client:load timeZone={normalizeTimeZone(group.timezone) ?? "UTC"} />
+  </div>
+</DashboardLayout>
+
+<style>
+  .luma-import { max-width: 42rem; display: grid; gap: var(--space-md); }
+  .luma-import header { display: grid; gap: var(--space-2xs); }
+  .luma-import header p { margin: 0; }
+  .luma-back { justify-self: start; font-size: var(--text-sm); }
+  .luma-title { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+  .luma-title h1 { margin: 0; }
+  .luma-experimental { padding: var(--space-3xs) var(--space-2xs); background: var(--color-notice-wash); color: var(--color-notice); font-size: var(--text-xs); border-radius: var(--radius-sm); }
+  .luma-import :global(.luma-form) { display: grid; gap: var(--space-sm); min-width: 0; }
+  .luma-import :global(.luma-form h2) { margin: 0; }
+  .luma-import :global(.luma-fields) { padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
+  .luma-import :global(.luma-dates) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--space-xs); }
+  .luma-import :global(.luma-methods), .luma-import :global(.luma-actions) { display: flex; gap: var(--space-2xs); flex-wrap: wrap; }
+  .luma-import :global(.luma-methods button[aria-pressed="true"]) { background: var(--color-ink); color: var(--color-paper); }
+  .luma-import :global(.luma-check) { display: flex; align-items: flex-start; gap: var(--space-2xs); }
+  .luma-import :global(.luma-check input) { width: 1rem; height: 1rem; flex: 0 0 auto; margin-top: var(--space-3xs); accent-color: var(--color-accent); }
+  .luma-import :global(.luma-check small) { display: block; color: var(--color-ink-2); }
+  .luma-import :global(.luma-preview), .luma-import :global(.luma-results) { margin: 0; padding: 0; list-style: none; max-width: none; }
+  .luma-import :global(.luma-preview li), .luma-import :global(.luma-results li) { display: grid; gap: var(--space-2xs); padding-block: var(--space-xs); border-top: var(--rule-hair) solid var(--color-rule); }
+  .luma-import :global(.luma-preview-detail) { margin-inline-start: calc(1rem + var(--space-2xs)); font-size: var(--text-sm); }
+  .luma-import :global(.luma-preview-detail summary) { cursor: pointer; }
+  .luma-import :global(.luma-preview-detail[open] > *) { margin-block: var(--space-2xs); }
+  .luma-import :global(.luma-confirm) { font-size: var(--text-sm); }
+</style>

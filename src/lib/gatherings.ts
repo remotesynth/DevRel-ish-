@@ -7,6 +7,7 @@
 
 import { db, Meetups, Groups, eq } from "astro:db";
 import { getPdsSession, pdsPut } from "./atproto-pds";
+import { lumaEventInstant } from "./luma-schedule";
 import {
   EVENT_NSID,
   EventStatus,
@@ -36,12 +37,15 @@ type GroupRow = typeof Groups.$inferSelect;
 function eventRecordFor(meetup: GatheringRow, group: GroupRow) {
   const url = gatheringUrl(meetup.id);
   const online = meetup.mode === "virtual" || meetup.mode === "hybrid";
+  const lumaZone = meetup.lumaTimeZone ?? group.timezone;
 
   return buildCalendarEvent({
     name: meetup.title,
     description: meetup.description,
-    startsAt: buildStartsAt(meetup.date, meetup.time, group.timezone),
-    endsAt: buildEndsAt(meetup.date, meetup.time, meetup.endTime, group.timezone),
+    startsAt: meetup.lumaStartsAt ? lumaEventInstant(meetup.lumaStartsAt, lumaZone) : buildStartsAt(meetup.date, meetup.time, group.timezone),
+    endsAt: meetup.lumaStartsAt
+      ? meetup.lumaEndsAt && lumaEventInstant(meetup.lumaEndsAt, lumaZone)
+      : buildEndsAt(meetup.date, meetup.time, meetup.endTime, group.timezone),
     createdAt: meetup.createdAt.toISOString(),
     // A virtual gathering has no address to publish; a hybrid one has both.
     location: meetup.venue
@@ -54,11 +58,12 @@ function eventRecordFor(meetup: GatheringRow, group: GroupRow) {
         })
       : null,
     // Deliberately the RSVP page, not meetup.joinUrl — see buildUriLocation.
-    uriLocation: online ? buildUriLocation(url, "Online — RSVP for the joining link") : null,
+    uriLocation: online ? buildUriLocation(meetup.lumaUrl ?? url, meetup.lumaUrl ? "Event details on Luma" : "Online — RSVP for the joining link") : null,
     mode: eventModeFor(meetup.mode),
     canonicalUrl: url,
+    registrationUrl: meetup.lumaUrl ? { uri: meetup.lumaUrl, name: "Register on Luma" } : null,
     status: meetup.status === "canceled" ? EventStatus.cancelled : EventStatus.scheduled,
-    rsvpExpected: meetup.status !== "canceled",
+    rsvpExpected: !meetup.lumaUrl && meetup.status !== "canceled",
   });
 }
 

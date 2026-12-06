@@ -11,6 +11,7 @@ import { RSVP_NSID, RsvpStatus } from "../../../lib/atproto-records";
 import { networkGoingCount } from "../../../lib/rsvp-capacity";
 import { reserveLocalRsvp } from "../../../lib/rsvp-reservation";
 import { isGoing } from "../../../lib/at-events";
+import { isAllDayDate, lumaEventInstant } from "../../../lib/luma-schedule";
 
 const { id } = Astro.params;
 
@@ -26,7 +27,11 @@ if (!group || (group.status !== "active" && group.status !== "closed")) {
 
 const isGroupClosed = group.status === "closed";
 const isMeetupCanceled = meetup.status === "canceled";
-const isPast = meetup.date < new Date();
+const lumaUrl = meetup.lumaUrl;
+const lumaAllDay = isAllDayDate(meetup.lumaStartsAt);
+const lumaTimeZone = meetup.lumaTimeZone ?? group.timezone;
+const lumaEnd = meetup.lumaEndsAt ?? meetup.lumaStartsAt;
+const isPast = lumaEnd ? Date.parse(lumaEventInstant(lumaEnd, lumaTimeZone)) <= Date.now() : meetup.date < new Date();
 
 type FormResult =
   | { type: "success"; name: string; email: string; cancelToken: string }
@@ -38,6 +43,8 @@ type FormResult =
 let result: FormResult | null = null;
 
 if (Astro.request.method === "POST") {
+  if (lumaUrl && !isGroupClosed && !isMeetupCanceled && !isPast) return Astro.redirect(lumaUrl, 303);
+  if (lumaUrl) return new Response("Registration is closed for this event.", { status: 409 });
   const form = await Astro.request.formData();
 
   if (form.get("_atproto") === "1") {
@@ -177,7 +184,7 @@ const formRsvpCount = rsvpResult?.val ?? 0;
 // RSVPs that arrived from elsewhere on the network — someone who found this
 // event through another Atmosphere app and responded there. They're real
 // attendees, so they count toward the headcount and the capacity.
-const networkRsvps = meetup.atEventUri
+const networkRsvps = meetup.atEventUri && !lumaUrl
   ? (await db
       .select({ did: AtRsvps.did, status: AtRsvps.status })
       .from(AtRsvps)
@@ -209,7 +216,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
 
 <BaseLayout
   title={meetup.title}
-  description={`Join ${meetup.title} hosted by ${group.name} on ${formatDate(meetup.date)}${meetup.venue ? ` at ${meetup.venue}` : online ? " online" : ""}${meetup.venue && meetup.city ? `, ${meetup.city}` : ""}. RSVP to secure your spot.`}
+  description={`Join ${meetup.title} hosted by ${group.name} on ${formatDate(meetup.date)}${meetup.venue ? ` at ${meetup.venue}` : online ? " online" : ""}${meetup.venue && meetup.city ? `, ${meetup.city}` : ""}. ${lumaUrl ? "Registration is on Luma." : "RSVP to secure your spot."}`}
 >
   <section class="event-page">
     <div class="container">
@@ -310,7 +317,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
             </div>
             <div class="meetup-detail-row">
               <span class="detail-label">Time</span>
-              <span>{formatTime(meetup.time)}</span>
+              <span>{lumaAllDay ? "All day" : `${formatTime(meetup.time)}${lumaUrl ? ` (${lumaTimeZone})` : ""}`}</span>
             </div>
             <div class="meetup-detail-row">
               <span class="detail-label">Where</span>
@@ -320,11 +327,11 @@ const descriptionHtml = renderMarkdown(meetup.description);
                     {meetup.venue}
                   </a>
                 ) : (
-                  <span class="venue-online">Online</span>
+                  <span class="venue-online">{online ? "Online" : lumaUrl ? "See Luma for location" : "Online"}</span>
                 )}
                 {meetup.address && <div class="address">{meetup.address}</div>}
                 {online && meetup.venue && <div class="address">Also streaming online</div>}
-                {online && (
+                {online && !lumaUrl && (
                   showJoinLink ? (
                     <a href={meetup.joinUrl} class="join-link" target="_blank" rel="noopener noreferrer">
                       Join the gathering →
@@ -335,7 +342,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
                 )}
               </div>
             </div>
-            {spots !== null && !isFull && !isMeetupCanceled && !isGroupClosed && (
+            {!lumaUrl && spots !== null && !isFull && !isMeetupCanceled && !isGroupClosed && (
               <div class="meetup-detail-row">
                 <span class="detail-icon">👥</span>
                 <span class:list={[{ "spots-low": spots <= 5 }]}>
@@ -453,6 +460,13 @@ const descriptionHtml = renderMarkdown(meetup.description);
                 ) : isMeetupCanceled ? (
                   <div class="alert alert-error" role="alert">
                     <strong>This gathering has been cancelled.</strong> Check the <a href={groupUrl(group)}>{group.name}</a> page for upcoming events.
+                  </div>
+                ) : lumaUrl ? (
+                  <div class="success-state">
+                    <h2>{isPast ? "This gathering has ended" : "Registration on Luma"}</h2>
+                    <p>{isPast ? "Find the original event details on Luma." : "Luma handles registration, tickets, and joining instructions for this event."}</p>
+                    <a href={lumaUrl} class="btn btn-primary">{isPast ? "View on Luma" : "Register on Luma"}</a>
+                    {!isPast && <a href={icsUrl} download class="btn btn-ghost btn-sm">Download .ics</a>}
                   </div>
                 ) : isFull ? (
                   <div class="alert alert-error" role="alert">

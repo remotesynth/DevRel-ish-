@@ -24,10 +24,10 @@ function safeError(error: unknown): string {
   return message.slice(0, 500);
 }
 
-async function enqueue(kind: JobKind, groupId: string, subjectId: string, payload?: string): Promise<string> {
+async function enqueue(kind: JobKind, groupId: string, subjectId: string, payload?: string, writer: Pick<typeof db, "insert"> = db): Promise<string> {
   const id = jobId(kind, subjectId);
   const now = new Date();
-  await db.insert(PublicationOutbox).values({
+  await writer.insert(PublicationOutbox).values({
     id,
     kind,
     groupId,
@@ -49,8 +49,8 @@ export function enqueueGroupPublication(groupId: string): Promise<string> {
   return enqueue("group", groupId, groupId);
 }
 
-export function enqueueGatheringPublication(groupId: string, meetupId: string): Promise<string> {
-  return enqueue("gathering", groupId, meetupId);
+export function enqueueGatheringPublication(groupId: string, meetupId: string, writer?: Pick<typeof db, "insert">): Promise<string> {
+  return enqueue("gathering", groupId, meetupId, undefined, writer);
 }
 
 export function enqueueAdoptedGatheringClaim(groupId: string, meetupId: string): Promise<string> {

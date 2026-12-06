@@ -35,17 +35,18 @@ export function resolveLocation(input: {
   venue: string;
   joinUrl: string;
   address?: string;
+  externalRegistration?: boolean;
 }): { error: string } | { mode: Mode; venue: string | null; joinUrl: string | null; address: string | null } {
   const mode = normalizeMode(input.mode);
   const venue = input.venue.trim();
   const address = (input.address ?? "").trim();
 
-  if (mode !== "virtual" && !venue) {
+  if (mode !== "virtual" && !venue && !input.externalRegistration) {
     return { error: "A venue name is required for an in-person gathering." };
   }
 
   let joinUrl: string | null = null;
-  if (mode !== "inperson") {
+  if (mode !== "inperson" && !input.externalRegistration) {
     joinUrl = normalizeJoinUrl(input.joinUrl);
     if (!joinUrl) {
       return { error: "An online gathering needs a joining link (a full https:// URL)." };
@@ -54,7 +55,7 @@ export function resolveLocation(input: {
 
   return {
     mode,
-    venue: mode === "virtual" ? null : venue,
+    venue: mode === "virtual" ? null : venue || null,
     joinUrl,
     address: mode === "virtual" ? null : address || null,
   };
