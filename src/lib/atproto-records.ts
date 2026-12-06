@@ -173,6 +173,7 @@ export interface CalendarEventInput {
   uriLocation?: UriLocation | null;
   /** Canonical DevRel(ish) page for this event — how other apps link back. */
   canonicalUrl?: string | null;
+  registrationUrl?: EventUri | null;
   mode?: string;
   status?: EventStatusValue;
   rsvpExpected?: boolean;
@@ -199,9 +200,10 @@ export function buildCalendarEvent(input: CalendarEventInput): Record<string, un
   if (input.endsAt) record.endsAt = input.endsAt;
   const locations = [input.location, input.uriLocation].filter(Boolean);
   if (locations.length > 0) record.locations = locations;
-  if (input.canonicalUrl) {
-    record.uris = [{ uri: input.canonicalUrl, name: "RSVP on DevRel(ish)" }] satisfies EventUri[];
-  }
+  const uris: EventUri[] = [];
+  if (input.registrationUrl) uris.push(input.registrationUrl);
+  if (input.canonicalUrl) uris.push({ uri: input.canonicalUrl, name: input.registrationUrl ? "DevRel(ish) listing" : "RSVP on DevRel(ish)" });
+  if (uris.length > 0) record.uris = uris;
 
   return record;
 }

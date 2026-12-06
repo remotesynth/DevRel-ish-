@@ -36,6 +36,10 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
   const { title, description, date, time, endTime, mode, venue, joinUrl, address, capacity } =
     body as Record<string, unknown>;
 
+  if (meetup.lumaUrl && [date, time, endTime, joinUrl, capacity].some((value) => value !== undefined)) {
+    return json({ error: "Use the dashboard to edit the schedule for this Luma listing." }, 400);
+  }
+
   const updates: Partial<typeof meetup> = {};
 
   if (title !== undefined) {
@@ -77,6 +81,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
       venue: venue !== undefined ? String(venue) : meetup.venue ?? "",
       joinUrl: joinUrl !== undefined ? String(joinUrl) : meetup.joinUrl ?? "",
       address: address !== undefined ? String(address) : meetup.address ?? "",
+      externalRegistration: !!meetup.lumaUrl,
     });
     if ("error" in where) return json({ error: where.error }, 400);
     updates.mode = where.mode;

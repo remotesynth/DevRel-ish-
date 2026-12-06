@@ -26,6 +26,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     return json({ error: "Gathering not available." }, 404);
   }
 
+  if (meetup.lumaUrl) return json({ error: "Registration is on Luma.", url: meetup.lumaUrl }, 409);
+
   if (meetup.date < new Date()) {
     return json({ error: "This gathering has already passed." }, 400);
   }

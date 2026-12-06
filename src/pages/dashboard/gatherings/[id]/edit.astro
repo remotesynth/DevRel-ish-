@@ -3,6 +3,8 @@ import DashboardLayout from "../../../../layouts/DashboardLayout.astro";
 import { publishOrSyncGathering, resolveCapacity, resolveLocation } from "../../../../lib/gatherings";
 import { db, Groups, Meetups } from "astro:db";
 import { eq, and } from "astro:db";
+import { isAllDayDate, lumaLocalInput, resolveLumaSchedule } from "../../../../lib/luma-schedule";
+import { enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../../lib/publication-outbox";
 
 if (!Astro.locals.user) return Astro.redirect("/auth/login");
 const user = Astro.locals.user;
@@ -22,6 +24,14 @@ const [meetup] = await db
   .where(and(eq(Meetups.id, id), eq(Meetups.groupId, group.id)));
 
 if (!meetup) return Astro.redirect("/dashboard/gatherings");
+
+const lumaUrl = meetup.lumaUrl;
+const lumaZone = meetup.lumaTimeZone ?? group.timezone;
+const lumaAllDay = isAllDayDate(meetup.lumaStartsAt);
+const savedStart = lumaLocalInput(meetup.lumaStartsAt, lumaZone);
+const savedEnd = lumaLocalInput(meetup.lumaEndsAt, lumaZone);
+let lumaStart = savedStart;
+let lumaEnd = savedEnd;
 
 type Result = { type: "success" } | { type: "error"; message: string };
 let result: Result | null = null;
@@ -64,46 +74,63 @@ if (Astro.request.method === "POST") {
     capacity: form.get("capacity")?.toString() ?? "",
   };
 
+  let lumaSchedule: ReturnType<typeof resolveLumaSchedule> | null = null;
+  if (lumaUrl) {
+    lumaStart = form.get("lumaStart")?.toString() ?? "";
+    lumaEnd = form.get("lumaEnd")?.toString() ?? "";
+    try {
+      const start = lumaStart === savedStart ? meetup.lumaStartsAt : lumaStart;
+      const end = lumaEnd === savedEnd ? meetup.lumaEndsAt : lumaEnd || null;
+      if (!start || (lumaAllDay && (!isAllDayDate(start) || (end && !isAllDayDate(end))))) throw new Error("Invalid date");
+      lumaSchedule = resolveLumaSchedule(start, end, lumaZone);
+    } catch {
+      result = { type: "error", message: "Check the Luma event dates. The event must end after it starts." };
+    }
+  }
   const meetupDate = new Date(vals.date);
-  const where = resolveLocation(vals);
-  const cap = resolveCapacity(vals.capacity);
+  const where = resolveLocation({ ...vals, externalRegistration: !!lumaUrl });
+  const cap = resolveCapacity(lumaUrl ? null : vals.capacity);
 
-  if (!vals.title || !vals.description || !vals.date || !vals.time) {
+  if (!vals.title || !vals.description || (!lumaUrl && (!vals.date || !vals.time))) {
     result = { type: "error", message: "All required fields must be filled in." };
-  } else if (vals.description.length < 20) {
+  } else if (!lumaUrl && vals.description.length < 20) {
     result = { type: "error", message: "Description must be at least 20 characters." };
-  } else if (isNaN(meetupDate.getTime())) {
+  } else if (!lumaUrl && isNaN(meetupDate.getTime())) {
     result = { type: "error", message: "Invalid date." };
   } else if ("error" in where) {
     result = { type: "error", message: where.error };
   } else if ("error" in cap) {
     result = { type: "error", message: cap.error };
-  } else {
-    await db
-      .update(Meetups)
-      .set({
-        title: vals.title,
-        description: vals.description,
-        date: meetupDate,
-        time: vals.time,
-        endTime: vals.endTime || null,
-        mode: where.mode,
-        venue: where.venue,
-        joinUrl: where.joinUrl,
-        address: where.address,
-        city: vals.city || null,
-        country: vals.country || null,
-        eventContext: vals.eventContext || null,
-        tags: vals.tags || null,
-        capacity: cap.capacity,
-      })
-      .where(eq(Meetups.id, id));
-
-    // Push the edit to the network. Without this, other apps keep showing the
-    // stale version of an event people are relying on.
-    const [updated] = await db.select().from(Meetups).where(eq(Meetups.id, id));
-    const [ownerGroup] = await db.select().from(Groups).where(eq(Groups.id, meetup.groupId));
-    if (updated && ownerGroup) await publishOrSyncGathering(updated, ownerGroup);
+  } else if (!result) {
+    const values = {
+      title: vals.title,
+      description: vals.description,
+      date: lumaSchedule?.date ?? meetupDate,
+      time: lumaSchedule?.time ?? vals.time,
+      endTime: lumaSchedule ? lumaSchedule.endTime : vals.endTime || null,
+      mode: where.mode,
+      venue: where.venue,
+      joinUrl: where.joinUrl,
+      address: where.address,
+      city: vals.city || null,
+      country: vals.country || null,
+      eventContext: vals.eventContext || null,
+      tags: vals.tags || null,
+      capacity: cap.capacity,
+    };
+    if (lumaSchedule) {
+      const schedule = lumaSchedule;
+      const job = await db.transaction(async (tx) => {
+        await tx.update(Meetups).set({ ...values, lumaStartsAt: schedule.startsAt, lumaEndsAt: schedule.endsAt })
+          .where(eq(Meetups.id, id));
+        return enqueueGatheringPublication(group.id, meetup.id, tx);
+      });
+      if (group.publisherDid) await reconcilePublicationOutbox({ ids: [job], limit: 1 });
+    } else {
+      await db.update(Meetups).set(values).where(eq(Meetups.id, id));
+      const [updated] = await db.select().from(Meetups).where(eq(Meetups.id, id));
+      if (updated) await publishOrSyncGathering(updated, group);
+    }
 
     result = { type: "success" };
   }
@@ -123,7 +150,7 @@ if (Astro.request.method === "POST") {
       </div>
     )}
 
-    <form method="POST" class="meetup-form">
+    <form method="POST" class="meetup-form" data-luma={lumaUrl ? "true" : undefined}>
       {result?.type === "error" && (
         <div class="alert alert-error" role="alert">{result.message}</div>
       )}
@@ -135,11 +162,25 @@ if (Astro.request.method === "POST") {
 
       <div class="form-group">
         <label for="description">Description *</label>
-        <textarea id="description" name="description" rows="5" placeholder="What will you do? What's the vibe? Who should come?" required minlength="20" maxlength="2000">{vals.description}</textarea>
+        <textarea id="description" name="description" rows="5" placeholder="What will you do? What's the vibe? Who should come?" required minlength={lumaUrl ? undefined : 20} maxlength="2000">{vals.description}</textarea>
         <span class="form-hint">Markdown supported: **bold**, *italic*, # headings, - lists, [links](url).</span>
       </div>
 
-      <div class="form-row">
+      {lumaUrl ? (
+        <>
+          <p class="form-hint">Registration is managed on <a href={lumaUrl}>Luma</a>. Changes here apply to this listing.</p>
+          <div class="form-row">
+            <label class="form-group">
+              <span>{lumaAllDay ? "First day" : `Starts (${lumaZone})`}</span>
+              <input name="lumaStart" type={lumaAllDay ? "date" : "datetime-local"} value={lumaStart} required />
+            </label>
+            <label class="form-group">
+              <span>{lumaAllDay ? "Day after the event ends" : "Ends (optional)"}</span>
+              <input name="lumaEnd" type={lumaAllDay ? "date" : "datetime-local"} value={lumaEnd} />
+            </label>
+          </div>
+        </>
+      ) : <div class="form-row">
         <div class="form-group">
           <label for="date">Date *</label>
           <input id="date" name="date" type="date" value={vals.date} required />
@@ -153,7 +194,7 @@ if (Astro.request.method === "POST") {
           <input id="endTime" name="endTime" type="time" value={vals.endTime} />
           <span class="form-hint">Optional — but calendar apps across the Atmosphere render your event better with one.</span>
         </div>
-      </div>
+      </div>}
 
       <fieldset class="form-group mode-picker">
         <legend>Where is it?</legend>
@@ -174,7 +215,7 @@ if (Astro.request.method === "POST") {
       </fieldset>
 
       <div class="form-group venue-field">
-        <label for="venue">Venue name *</label>
+        <label for="venue">{lumaUrl ? "Public venue (optional)" : "Venue name *"}</label>
         <input id="venue" name="venue" type="text" value={vals.venue} placeholder="The Interval at Long Now" />
       </div>
 
@@ -183,14 +224,14 @@ if (Astro.request.method === "POST") {
         <input id="address" name="address" type="text" value={vals.address} placeholder="2 Marina Blvd, San Francisco, CA 94123" />
       </div>
 
-      <div class="form-group join-field">
+      {!lumaUrl && <div class="form-group join-field">
         <label for="joinUrl">Joining link *</label>
         <input id="joinUrl" name="joinUrl" type="url" value={vals.joinUrl} placeholder="https://meet.example.com/your-room" />
         <span class="form-hint">
           Shown only to people who have RSVP'd, on the gathering page.
           It is never published to your public page or to the ATProto record.
         </span>
-      </div>
+      </div>}
 
       <div class="form-row venue-field">
         <div class="form-group">
@@ -215,11 +256,11 @@ if (Astro.request.method === "POST") {
         <span class="form-hint">Comma-separated. Helps people discover this gathering.</span>
       </div>
 
-      <div class="form-group">
+      {!lumaUrl && <div class="form-group">
         <label for="capacity">Capacity</label>
         <input id="capacity" name="capacity" type="number" value={vals.capacity} min="1" max="500" placeholder="Leave blank for unlimited" />
         <span class="form-hint">How many people can attend? Leave blank for no limit.</span>
-      </div>
+      </div>}
 
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Save changes →</button>
@@ -246,7 +287,7 @@ if (Astro.request.method === "POST") {
     });
 
     const venue = form.querySelector<HTMLInputElement>("#venue");
-    if (venue) venue.required = inPerson;
+    if (venue) venue.required = inPerson && form.dataset.luma !== "true";
     const joinUrl = form.querySelector<HTMLInputElement>("#joinUrl");
     if (joinUrl) joinUrl.required = online;
   }

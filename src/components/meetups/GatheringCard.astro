@@ -1,6 +1,7 @@
 ---
 import { formatTime, osmUrl, groupUrl, spotsLeft as spotsRemaining, isOnline } from "../../lib/utils";
 import { renderMarkdown } from "../../lib/markdown";
+import { isAllDayDate } from "../../lib/luma-schedule";
 
 interface Props {
   id: string;
@@ -21,12 +22,14 @@ interface Props {
   groupSlug: string;
   groupCustomSlug?: string | null;
   status?: string;
+  lumaUrl?: string | null;
+  lumaStartsAt?: string | null;
 }
 
 const {
   id, title, description, date, time, mode, venue, address,
   city, country, eventContext, tags,
-  capacity, rsvpCount, groupName, groupSlug, groupCustomSlug, status = "active",
+  capacity, rsvpCount, groupName, groupSlug, groupCustomSlug, status = "active", lumaUrl, lumaStartsAt,
 } = Astro.props;
 const groupHref = groupUrl({ slug: groupSlug, customSlug: groupCustomSlug });
 
@@ -47,9 +50,9 @@ const locationLine = eventContext
   <div class="card-top">
     <div class:list={["date-block", { "date-canceled": isCanceled }]}>
       <span class="date-month">
-        {new Intl.DateTimeFormat("en-US", { month: "short" }).format(date)}
+        {new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(date)}
       </span>
-      <span class="date-day">{date.getDate()}</span>
+      <span class="date-day">{date.getUTCDate()}</span>
     </div>
 
     <div class="card-main">
@@ -61,10 +64,10 @@ const locationLine = eventContext
         {isCanceled && <span class="badge-canceled">Cancelled</span>}
       </h3>
       <p class="gathering-where">
-        {formatTime(time)} &bull; {venue ? (
+        {isAllDayDate(lumaStartsAt) ? "All day" : formatTime(time)} &bull; {venue ? (
           <a href={osmUrl(venue, address)} class="venue-link" target="_blank" rel="noopener noreferrer">{venue}</a>
         ) : (
-          <span class="venue-online">Online</span>
+          <span class="venue-online">{lumaUrl && !online ? "See Luma for location" : "Online"}</span>
         )}
         {online && venue && <span class="location-context"> · also online</span>}
         {locationLine && <span class="location-context"> · {locationLine}</span>}
@@ -86,6 +89,8 @@ const locationLine = eventContext
     <div class="card-stats">
       {isCanceled ? (
         <span class="canceled-note">This gathering has been cancelled.</span>
+      ) : lumaUrl ? (
+        <span class="spots-left">Registration on Luma</span>
       ) : isFull ? (
         <span class="badge badge-full">Full</span>
       ) : (
@@ -97,7 +102,7 @@ const locationLine = eventContext
       )}
     </div>
     {!isCanceled && !isFull && (
-      <a href={`/gatherings/${id}/rsvp`} class="btn btn-primary btn-sm">RSVP →</a>
+      <a href={`/gatherings/${id}/rsvp`} class="btn btn-primary btn-sm">{lumaUrl ? "Event details" : "RSVP →"}</a>
     )}
   </div>
 </article>

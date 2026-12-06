@@ -2,6 +2,7 @@
 import DashboardLayout from "../../../layouts/DashboardLayout.astro";
 import { db, Groups, Meetups, RSVPs, count, eq, desc } from "astro:db";
 import { formatDate, formatTime } from "../../../lib/utils";
+import { isAllDayDate, lumaEventInstant } from "../../../lib/luma-schedule";
 
 if (!Astro.locals.user) return Astro.redirect("/auth/login");
 const user = Astro.locals.user;
@@ -35,6 +36,7 @@ const justCreated = Astro.url.searchParams.get("created") === "1";
     <h1>Gatherings</h1>
     <div class="header-actions">
       <a href="/dashboard/gatherings/adopt" class="btn btn-ghost btn-sm">Bring existing events</a>
+      <a href="/dashboard/gatherings/import-luma" class="btn btn-ghost btn-sm">Import from Luma</a>
       <a href="/dashboard/gatherings/import" class="btn btn-ghost btn-sm">Import from Meetup</a>
       <a href="/dashboard/gatherings/new" class="btn btn-primary">+ New gathering</a>
     </div>
@@ -68,7 +70,10 @@ const justCreated = Astro.url.searchParams.get("created") === "1";
           </thead>
           <tbody>
             {meetups.map((m) => {
-              const isPast = m.date < today;
+              const lumaEnd = m.lumaEndsAt ?? m.lumaStartsAt;
+              const isPast = lumaEnd
+                ? Date.now() >= Date.parse(lumaEventInstant(lumaEnd, m.lumaTimeZone ?? group.timezone))
+                : today > m.date;
               const isCanceled = m.status === "canceled";
               return (
                 <tr class:list={[{ past: isPast }, { canceled: isCanceled }]}>
@@ -79,19 +84,19 @@ const justCreated = Astro.url.searchParams.get("created") === "1";
                   </td>
                   <td class="nowrap">
                     {formatDate(m.date)}<br />
-                    <span class="time-text">{formatTime(m.time)}</span>
+                    <span class="time-text">{isAllDayDate(m.lumaStartsAt) ? "All day" : formatTime(m.time)}</span>
                   </td>
-                  <td>{m.venue ?? "Online"}</td>
+                  <td>{m.venue ?? (m.lumaUrl && m.mode !== "virtual" ? "See Luma" : "Online")}</td>
                   <td class="rsvp-count">
                     <span class:list={[{ full: !isCanceled && m.capacity != null && rsvpCounts[m.id] >= m.capacity }]}>
-                      {m.capacity == null ? rsvpCounts[m.id] : `${rsvpCounts[m.id]} / ${m.capacity}`}
+                      {m.lumaUrl ? "On Luma" : m.capacity == null ? rsvpCounts[m.id] : `${rsvpCounts[m.id]} / ${m.capacity}`}
                     </span>
                   </td>
                   <td>
                     <div class="action-btns">
-                      <a href={`/dashboard/gatherings/${m.id}/attendees`} class="btn btn-ghost btn-sm">
-                        Attendees
-                      </a>
+                      {m.lumaUrl ? <a href={m.lumaUrl} class="btn btn-ghost btn-sm">View on Luma</a> : (
+                        <a href={`/dashboard/gatherings/${m.id}/attendees`} class="btn btn-ghost btn-sm">Attendees</a>
+                      )}
                       {!isCanceled && (
                         <a href={`/dashboard/gatherings/${m.id}/speakers`} class="btn btn-ghost btn-sm">
                           Speakers
