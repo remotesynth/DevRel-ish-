@@ -1,6 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-const lastUpdated = 'April 2026';
+const lastUpdated = 'December 2026';
 ---
 
 <BaseLayout
@@ -37,7 +37,7 @@ const lastUpdated = 'April 2026';
         <section id="what-we-collect" class="policy-section">
           <h2>What we collect</h2>
 
-          <h3>When you RSVP to a gathering</h3>
+          <h3>When you RSVP by email on DevRel(ish)</h3>
           <p>We ask for:</p>
           <ul>
             <li><strong>Name</strong> — so the organizer knows who's coming</li>
@@ -56,12 +56,9 @@ const lastUpdated = 'April 2026';
             submissions.
           </p>
 
-          <h3>When you apply to start a group</h3>
+          <h3>When you register a group</h3>
           <p>
-            We collect your name (via account creation after approval), email
-            address, and the details of your proposed group. This is used to
-            review your application and, if approved, to give you access to
-            manage your group.
+            We collect the group's contact email and the details you provide to set up and manage your group page.
           </p>
 
           <h3>When you follow a group</h3>
@@ -78,11 +75,18 @@ const lastUpdated = 'April 2026';
             no further steps.
           </p>
 
-          <h3>When you create an account (group organizers only)</h3>
+          <h3>When you sign in with AT Protocol</h3>
           <p>
-            Attendees do not need accounts. Group organizers create an account
-            with their name and email address. We store a hashed password — we
-            never store your password in plain text and we cannot recover it.
+            You sign in with your AT Protocol provider. DevRel(ish) stores your handle and decentralized
+            identifier (DID) to identify your account and uses an authorized session to carry out actions
+            you approve. The AT Protocol provider handles your password.
+          </p>
+
+          <h3>When you import or register for a Luma event</h3>
+          <p>
+            DevRel(ish) imports event titles, schedules, and public event links to create listings for organizers.
+            When an event sends you to Luma, Luma handles registration, tickets, and attendance records under its
+            own policy. <a href="https://luma.com/privacy-policy">Luma's privacy policy</a> explains how it uses your information.
           </p>
         </section>
 
@@ -140,10 +144,12 @@ const lastUpdated = 'April 2026';
             <a href="https://resend.com/privacy" target="_blank" rel="noopener noreferrer">Resend's privacy policy</a>.
           </p>
 
-          <h3>No one else</h3>
+          <h3>Public AT Protocol records</h3>
           <p>
-            We don't share your personal information with any other third-party
-            services, data brokers, sponsors, or organizations.
+            When you choose <strong>Join on ATProto</strong> or RSVP with your AT Protocol account, your
+            membership or RSVP is saved as a public record on your account's server. A connected group publisher
+            writes public group and event records, which can identify co-organizers by their DIDs. Other apps can
+            read and index these public records.
           </p>
         </section>
 
@@ -153,7 +159,7 @@ const lastUpdated = 'April 2026';
         >
           <h2>Organizer rules for attendee data</h2>
           <p>
-            Group organizers agree to the following when they apply to run a
+            Group organizers agree to the following when they register a
             DevRel(ish) group. Violations may result in removal from the
             platform.
           </p>

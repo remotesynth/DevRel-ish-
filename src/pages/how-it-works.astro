@@ -50,7 +50,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div class="step-content">
             <h3>Sign in with any Atmosphere account (optional)</h3>
             <p>
-              You don't need an account to browse, RSVP, or follow a group — skip this step entirely if you like.
+              You can browse, RSVP by email to DevRel(ish) gatherings, and follow groups without a DevRel(ish) account.
               If you do sign in, DevRel(ish) uses AT Protocol OAuth, so any account in the Atmosphere works:
               Bluesky, a community-run server, or a PDS you host yourself. There's no separate password.
               Your handle and identity come from your own Personal Data Server (PDS), so they're yours regardless of what apps you use.
@@ -63,7 +63,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div class="step-content">
             <h3>Join a group on ATProto</h3>
             <p>
-              On any group's page, signed-in members can click <strong>Join on ATProto</strong>.
+              Once a group has published to AT Protocol, signed-in members can click <strong>Join on ATProto</strong> on its page.
               This writes a membership record directly to your AT Protocol PDS. Your membership lives in your
               own account, not ours, and it is readable by any compatible app. DevRel(ish) indexes public
               records to make discovery work; deleting the record from your PDS removes the public membership.
@@ -88,13 +88,15 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div class="step-content">
             <h3>RSVP to a gathering</h3>
             <p>
-              When a gathering is announced, RSVP directly on the event page.
-              Signed-in users can RSVP with one click via their ATProto account — this writes an RSVP record
-              to your PDS using the open <code>community.lexicon.calendar.rsvp</code> schema.
-              You can also fill out the traditional form if you prefer not to sign in.
-              Where a gathering sets a capacity, spots are first come, first served — some are open to all.
-              If it's an online gathering, the joining link appears once you've RSVP'd; enter the same email
-              again on that page any time to get it back.
+              For gatherings that take registrations on DevRel(ish), use the email form or, when available,
+              RSVP with your ATProto account. An ATProto RSVP writes a public record to your PDS.
+              If the event has a capacity limit, spots are first come, first served. For online gatherings,
+              the joining link appears after you RSVP. If you used the email form, enter the same email on
+              the event page to see the link again.
+            </p>
+            <p>
+              If you see <strong>Register on Luma</strong>, use Luma for registration, tickets, joining
+              instructions, and changes to your RSVP.
             </p>
           </div>
         </div>
@@ -135,25 +137,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <div class="step">
           <div class="step-num">1</div>
           <div class="step-content">
-            <h3>Register your group</h3>
-            <p>
-              Fill out the <a href="/groups/register">group registration form</a>.
-              Provide your group's name, a description (50 characters minimum, Markdown supported),
-              a contact email, and optionally a category, tags, and location.
-              Your group goes live instantly — no approval queue, no waiting.
-            </p>
-          </div>
-        </div>
-
-        <div class="step">
-          <div class="step-num">2</div>
-          <div class="step-content">
             <h3>Sign in with your Atmosphere account</h3>
             <p>
-              Organizing is the one thing that does require an account. Your AT Protocol handle is your
-              organizer login — use the <a href="/auth/login">sign-in page</a> to claim your group and
-              access the dashboard. Any provider works; if you don't have an account yet, the sign-in page
-              points you at a few ways to get one.
+              Use the <a href="/auth/login">sign-in page</a> with your personal AT Protocol handle.
+              This account identifies you as an organizer and gives you access to your dashboard. The sign-in page
+              links to ways to get an Atmosphere account.
               Your account is linked by your decentralized identifier (DID), so it works
               even if you change your handle or move to a different PDS.
             </p>
@@ -161,14 +149,31 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         </div>
 
         <div class="step">
-          <div class="step-num">3</div>
+          <div class="step-num">2</div>
           <div class="step-content">
-            <h3>Publish your group to the ATProto network</h3>
+            <h3>Register your group</h3>
             <p>
-              From the <a href="/dashboard">organizer dashboard</a>, publish your group to AT Protocol.
-              This writes a <code>tech.devrelish.group</code> record to the dedicated account you connected for your group, making it
-              discoverable across the Atmosphere and letting members join from their own accounts.
-              Gatherings you create are also published as open calendar records that compatible apps can index.
+              Fill out the <a href="/groups/register">group registration form</a> with your group's name,
+              category, a contact email, and a description of at least 50 characters. Choose a time zone for
+              your events and agree to the code of conduct. Your public page goes live on DevRel(ish) after registration.
+            </p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div class="step-content" id="group-publisher">
+            <h3>Connect a publisher account</h3>
+            <p>
+              In the <a href="/dashboard">organizer dashboard</a>, choose <strong>Connect group account</strong>
+              and authorize a dedicated ATProto account for the group. That account publishes your group's
+              public profile and the events you create here. Once the group record is published, visitors can
+              use <strong>Join on ATProto</strong> with their own accounts.
+            </p>
+            <p>
+              If network publication is queued, DevRel(ish) retries it. If the publisher's authorization expires
+              or is revoked, open <a href="/dashboard/group">My Group</a> and choose
+              <strong>Reconnect or change account</strong> to authorize the same account again.
             </p>
           </div>
         </div>
@@ -205,8 +210,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               Go to <a href="/dashboard/gatherings">Gatherings</a> in the dashboard and click <strong>New gathering</strong>.
               Add a title, description, date, and time, then say whether it's in person, online, or both —
               a venue, a joining link, or both. Capacity is optional; leave it blank for no limit.
-              Once created, the gathering appears on your public group page and is published as an open
-              <code>community.lexicon.calendar.event</code> record — compatible with Smoke Signal and other ATProto calendar apps.
+              Once created, the gathering appears on your public group page. With a connected publisher,
+              DevRel(ish) also publishes it as an open calendar record that compatible Atmosphere apps can read.
             </p>
           </div>
         </div>
@@ -216,12 +221,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div class="step-content">
             <h3>Bring events you've already made elsewhere</h3>
             <p>
-              Events you created on Smoke Signal, atmo.rsvp, OpenMeet, or any other Atmosphere calendar app
-              live in your own account, not theirs. Use <strong>Bring existing events</strong> in the Gatherings
-              dashboard and DevRel(ish) reads them straight from your PDS — or paste a single
-              <code>at://</code> URI or Smoke Signal link. Nothing is copied or moved: the original record keeps
-              its address, so edits in the original app keep working. We just add a record saying the event
-              belongs to your group.
+              Use <a href="/dashboard/gatherings/adopt"><strong>Bring existing events</strong></a> to find
+              public calendar events in your ATProto account or paste an event's <code>at://</code> URI or
+              a Smoke Signal link. DevRel(ish) links the event to your group using its original record address.
             </p>
           </div>
         </div>
@@ -241,11 +243,21 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
         <div class="step">
           <div class="step-num">9</div>
-          <div class="step-content">
-            <h3>Manage attendees</h3>
+          <div class="step-content" id="import-luma">
+            <h3>Import public events from Luma</h3>
             <p>
-              In the dashboard you can view the RSVP list for each gathering and export it as a CSV.
-              The attendee list shows name, email, job title, and company for form-based RSVPs.
+              Open <a href="/dashboard/gatherings/import-luma"><strong>Import from Luma</strong></a> in the
+              Gatherings dashboard. The importer is experimental. Use it for public events you organize.
+            </p>
+            <ol>
+              <li>On your public Luma calendar, use <a href="https://help.luma.com/p/ical-syncing"><strong>Add iCal Subscription</strong></a> to get the subscription link. Paste it into the importer or upload a public Luma <code>.ics</code> file.</li>
+              <li>Choose <strong>Preview events</strong>. Check the titles and times, select the events you want, and add a public description if you like.</li>
+              <li>Confirm that you organize the events and that their listing details are public, then publish them. Repeat imports reuse the existing listings.</li>
+            </ol>
+            <p>
+              To add just one event, choose <strong>Single event</strong>, paste its public Luma link, and fill in
+              the title and schedule. Guests register on Luma. The import is a one-time copy, so edit the
+              DevRel(ish) listing from <strong>Gatherings</strong> if details change on Luma.
             </p>
           </div>
         </div>
@@ -253,17 +265,29 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <div class="step">
           <div class="step-num">10</div>
           <div class="step-content">
-            <h3>Add co-organizers</h3>
+            <h3>Manage attendees</h3>
             <p>
-              Share the load by inviting co-organizers via the <a href="/dashboard/team">Team</a> page.
-              Co-organizers sign in with their own Atmosphere account and are added as co-organizers on
-              your group's ATProto record. They have the same dashboard access as the primary organizer.
+              For gatherings that take RSVPs on DevRel(ish), view the RSVP list in the dashboard and export it as a CSV.
+              The attendee list shows name, email, job title, and company for form-based RSVPs.
+              Manage Luma registrations from Luma.
             </p>
           </div>
         </div>
 
         <div class="step">
           <div class="step-num">11</div>
+          <div class="step-content">
+            <h3>Add co-organizers</h3>
+            <p>
+              Group owners can invite co-organizers from the <a href="/dashboard/team">Team</a> page.
+              Co-organizers sign in with their own Atmosphere accounts and can manage gatherings,
+              attendees, and group messages. The group owner manages team access and the publisher connection.
+            </p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">12</div>
           <div class="step-content">
             <h3>Respond to messages</h3>
             <p>
@@ -296,26 +320,30 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <details class="faq-item">
           <summary>Do I need an account? Does it have to be Bluesky?</summary>
           <p>
-            No, and no. Browsing groups, viewing events, RSVPing via the form, cancelling an RSVP, and
-            following a group by email all work with no account at all. The only thing that requires
-            signing in is <em>organizing</em> a group.
+            Browsing, following by email, and using DevRel(ish)'s email RSVP form work without signing in.
+            Organizing a group, joining on ATProto, and posting an ATProto RSVP require an Atmosphere account.
+            Luma manages sign-up for Luma events.
           </p>
           <p>
-            And when you do sign in, it doesn't have to be Bluesky. DevRel(ish) accepts any AT Protocol
-            account — Bluesky, a community-run PDS, or one you host yourself. Bluesky is just the most
-            common way to get an account, not a requirement. Signing in also upgrades your RSVP: it gets
-            written to your own PDS, so it's portable and readable by any compatible app.
+            You can sign in with an AT Protocol account from Bluesky, a community-run server, or a server you
+            host yourself. If you choose the ATProto RSVP option, the record is stored on your PDS and readable by compatible apps.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Can I connect an existing Atmosphere Group?</summary>
+          <p>
+            The Atmosphere Groups connection is in a technical pilot. For publishing today, use the
+            dedicated ATProto account described in <a href="#group-publisher">Connect a publisher account</a>.
           </p>
         </details>
 
         <details class="faq-item" id="network">
           <summary>How does interop with other event apps work?</summary>
           <p>
-            Smoke Signal, atmo.rsvp, and OpenMeet are other Atmosphere event apps, and they use the same
-            open <code>community.lexicon.calendar.event</code> and <code>community.lexicon.calendar.rsvp</code>
-            schemas DevRel(ish) does. Because everyone writes the same shape of record into the same network,
-            events created here show up there and vice versa — no integration, no API keys, no coordination
-            between the projects. This is the practical benefit of open standards: your events aren't siloed.
+            Atmosphere event apps such as Smoke Signal, atmo.rsvp, and OpenMeet use the same public calendar
+            and RSVP schemas as DevRel(ish). Compatible apps can discover and display public events shared
+            through AT Protocol.
           </p>
         </details>
 

@@ -18,7 +18,7 @@ if (!group) return Astro.redirect("/dashboard");
     <header>
       <div class="luma-title"><h1>Import from Luma</h1><span class="luma-experimental">Experimental</span></div>
       <p>Publish Luma events for <strong>{group.name}</strong>. Guests register on Luma.</p>
-      <p class="form-hint">This is a one-time import. Future changes on Luma require a manual update on DevRel(ish).</p>
+      <p class="form-hint">This is a one-time import. Future changes on Luma require a manual update on DevRel(ish). <a href="/how-it-works#import-luma">Read the Luma import guide</a>.</p>
     </header>
     <ImportLumaForm client:load timeZone={normalizeTimeZone(group.timezone) ?? "UTC"} />
   </div>
