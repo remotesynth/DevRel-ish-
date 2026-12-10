@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { getOAuthClient } from "../../../lib/atproto-oauth";
 import { createSession, getSessionUser, upsertUser, SESSION_COOKIE } from "../../../lib/session";
 import { resolveHandleFromDid } from "../../../lib/atproto-identity";
-import { db, Groups, eq } from "astro:db";
+import { and, db, Groups, eq, isNull } from "astro:db";
 import { enqueueGroupPublication, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
 import {
   OAUTH_INTENT_COOKIE,
@@ -42,7 +42,9 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
         return redirect("/dashboard?error=publisher-must-be-separate");
       }
 
-      await db.update(Groups).set({ publisherDid: did }).where(eq(Groups.id, group.id));
+      const [updated] = await db.update(Groups).set({ publisherDid: did })
+        .where(and(eq(Groups.id, group.id), isNull(Groups.atmosphereDid))).returning({ id: Groups.id });
+      if (!updated) return redirect("/dashboard/group");
       const job = await enqueueGroupPublication(group.id);
       await reconcilePublicationOutbox({ ids: [job], limit: 1 });
       return redirect("/dashboard?publisher=connected");

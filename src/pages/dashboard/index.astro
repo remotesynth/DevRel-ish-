@@ -2,6 +2,7 @@
 import DashboardLayout from "../../layouts/DashboardLayout.astro";
 import { db, Groups, Meetups, Followers, AppUser, count, eq, and, gte, asc } from "astro:db";
 import { groupUrl } from "../../lib/utils";
+import { canConnectAtmosphereGroup } from "../../lib/group-publisher";
 
 if (!Astro.locals.user) return Astro.redirect("/auth/login");
 const user = Astro.locals.user;
@@ -132,17 +133,13 @@ if (group) {
             </a>
           </div>
 
-          {!group.publisherDid && (
+          {!group.publisherDid && canConnectAtmosphereGroup(group, { ...user, groupId: group.id }) && (
             <div class="atproto-nudge">
               <div class="atproto-nudge-text">
-                <strong>Connect a group publisher account</strong>
-                <span>Use a dedicated ATProto account for the group’s public records. Your personal organizer account stays separate.</span>
+                <strong>Connect an Atmosphere Group</strong>
+                <span>Experimental. Publish public events under your group’s Atmosphere identity.</span>
               </div>
-              <form method="POST" action="/api/groups/connect-publisher">
-                <button type="submit" class="btn btn-primary btn-sm">
-                  Connect group account →
-                </button>
-              </form>
+              <a href="/dashboard/group/atmosphere" class="btn btn-primary btn-sm">Connect group →</a>
             </div>
           )}
 

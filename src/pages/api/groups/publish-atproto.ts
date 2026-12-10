@@ -12,6 +12,7 @@ export const POST: APIRoute = async ({ locals, redirect }) => {
     : await db.select().from(Groups).where(eq(Groups.managerId, locals.user.did));
 
   if (!group) return redirect("/dashboard?error=no-group");
+  if (group.atmosphereDid) return redirect("/dashboard/group");
   if (!group.publisherDid) return redirect("/dashboard?error=publisher-not-connected");
   const job = await enqueueGroupPublication(group.id);
   const result = await reconcilePublicationOutbox({ ids: [job], limit: 1 });

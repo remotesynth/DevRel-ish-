@@ -6,10 +6,12 @@
 // the dashboard never reached the network at all.
 
 import { db, Meetups, Groups, eq } from "astro:db";
-import { getPdsSession, pdsPut } from "./atproto-pds";
+import { pdsPut } from "./atproto-pds";
+import { getGroupPublisher } from "./group-publisher";
 import { lumaEventInstant } from "./luma-schedule";
 import {
   EVENT_NSID,
+  EVENT_META_NSID,
   EventStatus,
   buildAddress,
   buildCalendarEvent,
@@ -19,8 +21,6 @@ import {
   eventModeFor,
   gatheringUrl,
 } from "./atproto-records";
-
-export const EVENT_META_NSID = "tech.devrelish.event.meta";
 
 export { normalizeMode, normalizeJoinUrl, resolveLocation, resolveCapacity, GATHERING_MODES } from "./gathering-input";
 export type { Mode } from "./gathering-input";
@@ -93,8 +93,7 @@ function metaRecordFor(
  */
 async function writeNewGathering(meetup: GatheringRow, group: GroupRow): Promise<void> {
   if (!group.publisherDid) throw new Error("The group publisher account is not connected");
-  const session = await getPdsSession(group.publisherDid);
-  if (!session) throw new Error("The group publisher account needs to reauthorize");
+  const session = await getGroupPublisher(group);
 
   // A deterministic rkey prevents a timeout between the PDS write and the DB
   // update from producing a duplicate event on retry.
@@ -120,8 +119,7 @@ export async function reconcileGatheringPublication(meetup: GatheringRow, group:
     return;
   }
 
-  const session = await getPdsSession(group.publisherDid);
-  if (!session) throw new Error("The group publisher account needs to reauthorize");
+  const session = await getGroupPublisher(group);
   const event = await pdsPut(session, meetup.atEventUri, eventRecordFor(meetup, group));
   await db.update(Meetups).set({ atEventCid: event.cid }).where(eq(Meetups.id, meetup.id));
 

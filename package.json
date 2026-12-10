@@ -18,6 +18,8 @@
     "@astrojs/netlify": "^8.2.5",
     "@astrojs/react": "^6.0.5",
     "@atproto/jwk-jose": "^0.2.3",
+    "@atproto/lex-schema": "0.4.1",
+    "@atproto/lex-space": "0.1.0",
     "@atproto/oauth-client-node": "^0.4.5",
     "@js-temporal/polyfill": "^0.5.1",
     "@libsql/client": "^0.17.0",

@@ -13,6 +13,7 @@ export const EVENT_NSID = "community.lexicon.calendar.event";
 export const RSVP_NSID = "community.lexicon.calendar.rsvp";
 export const ADDRESS_NSID = "community.lexicon.location.address";
 export const GROUP_NSID = "tech.devrelish.group";
+export const EVENT_META_NSID = "tech.devrelish.event.meta";
 export const MEMBERSHIP_NSID = "tech.devrelish.membership";
 
 export const MembershipRole = {

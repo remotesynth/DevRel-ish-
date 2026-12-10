@@ -14,7 +14,8 @@ export default async function handler(): Promise<void> {
 
   const response = await fetch(new URL("/api/internal/reconcile-publications", siteUrl), {
     method: "POST",
-    headers: { [PUBLICATION_WORKER_HEADER]: secret },
+    headers: { "Content-Type": "application/json", [PUBLICATION_WORKER_HEADER]: secret },
+    body: "{}",
   });
   if (!response.ok) {
     console.error(`[publication-reconciler] Reconciliation failed: ${response.status}`);

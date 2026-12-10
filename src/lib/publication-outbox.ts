@@ -1,6 +1,9 @@
-import { db, Groups, Meetups, PublicationOutbox, eq } from "astro:db";
+import { randomUUID } from "node:crypto";
+import { db, Groups, Meetups, PublicationOutbox, and, eq, isNull } from "astro:db";
 import { pdsDelete, getPdsSession, pdsPut } from "./atproto-pds";
-import { EVENT_META_NSID, reconcileGatheringPublication } from "./gatherings";
+import { getGroupPublisher } from "./group-publisher";
+import { EVENT_META_NSID } from "./atproto-records";
+import { reconcileGatheringPublication } from "./gatherings";
 import { reconcileGroupPublication } from "./group-publication";
 
 const MAX_ATTEMPTS_PER_RUN = 12;
@@ -27,12 +30,14 @@ function safeError(error: unknown): string {
 async function enqueue(kind: JobKind, groupId: string, subjectId: string, payload?: string, writer: Pick<typeof db, "insert"> = db): Promise<string> {
   const id = jobId(kind, subjectId);
   const now = new Date();
+  const revision = randomUUID();
   await writer.insert(PublicationOutbox).values({
     id,
     kind,
     groupId,
     meetupId: kind === "group" ? null : subjectId,
     payload: payload ?? null,
+    revision,
     attempts: 0,
     nextAttemptAt: now,
     lastError: null,
@@ -40,13 +45,13 @@ async function enqueue(kind: JobKind, groupId: string, subjectId: string, payloa
     updatedAt: now,
   }).onConflictDoUpdate({
     target: PublicationOutbox.id,
-    set: { payload: payload ?? null, attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now },
+    set: { payload: payload ?? null, revision, attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now },
   });
   return id;
 }
 
-export function enqueueGroupPublication(groupId: string): Promise<string> {
-  return enqueue("group", groupId, groupId);
+export function enqueueGroupPublication(groupId: string, writer?: Pick<typeof db, "insert">): Promise<string> {
+  return enqueue("group", groupId, groupId, undefined, writer);
 }
 
 export function enqueueGatheringPublication(groupId: string, meetupId: string, writer?: Pick<typeof db, "insert">): Promise<string> {
@@ -104,8 +109,7 @@ async function reconcileJob(job: typeof PublicationOutbox.$inferSelect): Promise
     if (!group.publisherDid) throw new Error("The group publisher account is not connected");
     if (!group.atUri || !group.atCid) throw new Error("The group record has not been published yet");
     if (!meetup.atEventUri || !meetup.atEventCid) throw new Error("The adopted event has no ATProto strong reference");
-    const session = await getPdsSession(group.publisherDid);
-    if (!session) throw new Error("The group publisher account needs to reauthorize");
+    const session = await getGroupPublisher(group);
     const result = await pdsPut(
       session,
       `at://${group.publisherDid}/${EVENT_META_NSID}/gathering-${meetup.id}`,
@@ -121,7 +125,10 @@ async function reconcileJob(job: typeof PublicationOutbox.$inferSelect): Promise
 
   if (!job.payload) return;
   const payload = JSON.parse(job.payload) as DeletePayload;
-  const session = await getPdsSession(payload.publisherDid);
+  const [group] = await db.select().from(Groups).where(eq(Groups.id, job.groupId));
+  const session = group?.atmosphereDid
+    ? await getGroupPublisher(group, payload.publisherDid)
+    : await getPdsSession(payload.publisherDid);
   if (!session) throw new Error("The group publisher account needs to reauthorize");
   if (payload.metaUri) await pdsDelete(session, payload.metaUri);
   await pdsDelete(session, payload.eventUri);
@@ -146,9 +153,13 @@ export async function reconcilePublicationOutbox(options: { ids?: string[]; limi
   let failed = 0;
 
   for (const job of candidates) {
+    const current = and(
+      eq(PublicationOutbox.id, job.id),
+      job.revision ? eq(PublicationOutbox.revision, job.revision) : isNull(PublicationOutbox.revision),
+    );
     try {
       await reconcileJob(job);
-      await db.delete(PublicationOutbox).where(eq(PublicationOutbox.id, job.id));
+      await db.delete(PublicationOutbox).where(current);
       completed++;
     } catch (error) {
       const attempts = job.attempts + 1;
@@ -157,7 +168,7 @@ export async function reconcilePublicationOutbox(options: { ids?: string[]; limi
         lastError: safeError(error),
         nextAttemptAt: retryAt(attempts),
         updatedAt: new Date(),
-      }).where(eq(PublicationOutbox.id, job.id));
+      }).where(current);
       console.error(`[publication-outbox] ${job.id} failed:`, safeError(error));
       failed++;
     }

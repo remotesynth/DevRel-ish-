@@ -127,10 +127,10 @@ if (Astro.request.method === "POST") {
             <div class="success-icon" aria-hidden="true">✦</div>
             <h2>Your group is ready!</h2>
             <p>
-              Your group has been created. Next, connect its dedicated ATProto account from the dashboard to publish public records.
+              Your group page is live. Connect an Atmosphere Group to publish public events under its group identity.
             </p>
             <div style="display:flex;gap:0.75rem;flex-wrap:wrap;justify-content:center;margin-top:0.5rem;">
-              <a href={`/groups/${result.slug}`} class="btn btn-primary">View your group →</a>
+              <a href="/dashboard/group/atmosphere" class="btn btn-primary">Connect an Atmosphere Group →</a>
               <a href="/dashboard" class="btn btn-ghost">Go to dashboard</a>
             </div>
           </div>
@@ -285,8 +285,8 @@ if (Astro.request.method === "POST") {
             <li>
               <span class="step-num">3</span>
               <div>
-                <strong>Connect your publisher and schedule gatherings</strong>
-                <p>Use the dashboard to connect a dedicated ATProto account for public records and schedule your first event.</p>
+                <strong>Connect an Atmosphere Group</strong>
+                <p>Use the dashboard to connect a group you manage on a compatible host and publish public gatherings under its identity.</p>
               </div>
             </li>
           </ol>

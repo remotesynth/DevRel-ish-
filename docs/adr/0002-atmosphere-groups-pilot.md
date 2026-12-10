@@ -1,6 +1,6 @@
 # ADR-0002: Connect existing Atmosphere Groups
 
-- Status: Proposed
+- Status: Experimental onboarding
 - Date: 2026-12-06
 
 ## Context
@@ -25,9 +25,17 @@ Run `bash scripts/pilot-atmosphere-groups.sh` with Docker and Git. The runner bu
 - The incoming organizer promoted to admin could remove the previous organizer. The previous grant stopped writing, and a fresh OAuth client refreshed the incoming organizer's grant and updated the same event URI.
 - A separate read-only check resolved Grain's public Film Photography group and read its profile and open join policy through the Spaces SDK.
 
+## Experimental onboarding
+
+Organizers can link an existing group from the dashboard. The group host issues a delegated grant with scopes limited to public calendar events and DevRelish event metadata. The callback checks the browser session, group DID, approving member DID, and both publication scopes before storing credentials. The outbox uses the encrypted delegated session, and reconnecting makes failed jobs due again without changing the group DID or event URI.
+
+The host remains responsible for provisioning, group profile, membership, and authorization. The public DevRelish listing remains editable locally. An existing dedicated publisher can continue using its legacy group record.
+
+The isolated reference-host test exercised the dashboard and callback, verified that the scheduled Netlify handler published an existing event and its metadata, and checked organizer handoff. After the host revoked the first grant, the app kept an edit queued. The incoming organizer reconnected, and the worker refreshed the replacement grant and updated the original event URI.
+
 ## Remaining integration checks
 
-- Persist and refresh experimental group grants through DevRelish's encrypted OAuth store. Bind the grant to the intended group and approving organizer. Test the actual publication worker's retry and reconnect behavior against a disposable host.
-- Verify that the public declaration and DevRelish's event metadata work together in the AppView. Exercise role changes and a hosted group consent flow before changing default onboarding.
+- Run browser consent against a hosted group using the deployed OAuth metadata document.
+- Verify that event claims pointing to the public group declaration work with the external AppView before removing any legacy record support.
 
 [Atmosphere Groups spec](https://www.atmospheregroups.org/spec/) · [Reference group host and test harness](https://github.com/bluesky-social/group-host) · [Grain groups](https://grain.social/groups)

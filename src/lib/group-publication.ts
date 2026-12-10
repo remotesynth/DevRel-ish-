@@ -1,5 +1,6 @@
 import { db, AppUser, Groups, eq } from "astro:db";
-import { getPdsSession, pdsPut } from "./atproto-pds";
+import { pdsPut } from "./atproto-pds";
+import { getGroupPublisher } from "./group-publisher";
 import { buildAddress, GROUP_NSID } from "./atproto-records";
 
 type GroupRow = typeof Groups.$inferSelect;
@@ -30,9 +31,11 @@ export function groupRecordFor(group: GroupRow, coOrganizers: string[] = []) {
  * makes a retry safe even if the original PDS response was lost in transit.
  */
 export async function reconcileGroupPublication(group: GroupRow): Promise<void> {
+  // Its public declaration and profile belong to the host. Only publish the
+  // legacy profile record for groups that still use a dedicated account.
+  if (group.atmosphereDid) return;
   if (!group.publisherDid) throw new Error("The group publisher account is not connected");
-  const session = await getPdsSession(group.publisherDid);
-  if (!session) throw new Error("The group publisher account needs to reauthorize");
+  const session = await getGroupPublisher(group);
 
   const people = await db.select({ did: AppUser.did }).from(AppUser).where(eq(AppUser.groupId, group.id));
   const coOrganizers = people.map(({ did }) => did).filter((did) => did !== group.managerId);
