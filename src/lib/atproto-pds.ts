@@ -2,6 +2,8 @@ import type { OAuthSession } from "@atproto/oauth-client-node";
 import { getOAuthClient } from "./atproto-oauth";
 import { parseAtUri } from "./atproto-repo";
 
+export { pdsPut } from "./atproto-repo";
+
 export type PdsSession = OAuthSession;
 
 // Restore an OAuth session so we can write records to the user's PDS repo.
@@ -37,32 +39,6 @@ export async function pdsCreate(
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(`createRecord(${collection}) ${res.status}: ${body.message ?? "unknown"}`);
-  }
-  return res.json() as Promise<{ uri: string; cid: string }>;
-}
-
-// Replace an existing record in-place. Returns the new { uri, cid }.
-export async function pdsPut(
-  session: PdsSession,
-  uri: string,
-  record: Record<string, unknown>
-): Promise<{ uri: string; cid: string }> {
-  const parsed = parseAtUri(uri);
-  if (!parsed) throw new Error(`putRecord: not an at:// URI: ${uri}`);
-  const { collection, rkey } = parsed;
-  const res = await session.fetchHandler("/xrpc/com.atproto.repo.putRecord", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      repo: session.did,
-      collection,
-      rkey,
-      record: { $type: collection, ...record },
-    }),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(`putRecord(${uri}) ${res.status}: ${body.message ?? "unknown"}`);
   }
   return res.json() as Promise<{ uri: string; cid: string }>;
 }

@@ -1,12 +1,13 @@
-// Unauthenticated reads from any repo on the network.
+// Public reads and authenticated writes to ATProto repositories.
 //
 // The Jetstream indexer only sees records created after it starts, so anything
 // published before that — or by an account whose events we've never seen — is
 // invisible until we go and read it. These helpers do that: resolve the owning
 // PDS from the DID, then call the public read endpoints.
 //
-// No auth is involved. Public records in an ATProto repo are readable by anyone.
+// Public records in an ATProto repo are readable by anyone.
 
+import type { OAuthSession } from "@atproto/oauth-client-node";
 import { resolvePdsEndpoint, HANDLE_RE } from "./atproto-identity";
 
 const TIMEOUT_MS = 8_000;
@@ -33,6 +34,32 @@ export function parseAtUri(uri: string): AtUriParts | null {
 
 export function formatAtUri({ did, collection, rkey }: AtUriParts): string {
   return `at://${did}/${collection}/${rkey}`;
+}
+
+/** Upsert a record at a stable URI using the repository owner's session. */
+export async function pdsPut(
+  session: Pick<OAuthSession, "did" | "fetchHandler">,
+  uri: string,
+  record: Record<string, unknown>
+): Promise<{ uri: string; cid: string }> {
+  const parsed = parseAtUri(uri);
+  if (!parsed) throw new Error(`putRecord: not an at:// URI: ${uri}`);
+  const { collection, rkey } = parsed;
+  const res = await session.fetchHandler("/xrpc/com.atproto.repo.putRecord", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      repo: session.did,
+      collection,
+      rkey,
+      record: { $type: collection, ...record },
+    }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(`putRecord(${uri}) ${res.status}: ${body.message ?? "unknown"}`);
+  }
+  return res.json() as Promise<{ uri: string; cid: string }>;
 }
 
 /**
