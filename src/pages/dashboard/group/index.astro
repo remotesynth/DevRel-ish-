@@ -1,13 +1,13 @@
 ---
 import DashboardLayout from "../../../layouts/DashboardLayout.astro";
-import { db, Groups } from "astro:db";
-import { eq } from "astro:db";
+import { and, db, eq, Groups, isNotNull, PublicationOutbox } from "astro:db";
 import { CATEGORIES } from "../../../lib/categories";
 import { groupUrl } from "../../../lib/utils";
 import { HANDLE_RE, resolveHandleToDid } from "../../../lib/atproto-identity";
 import { getPdsSession } from "../../../lib/atproto-pds";
 import { enqueueGroupPublication, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
 import { normalizeTimeZone } from "../../../lib/timezone";
+import { canConnectAtmosphereGroup } from "../../../lib/group-publisher";
 
 if (!Astro.locals.user) return Astro.redirect("/auth/login");
 const user = Astro.locals.user;
@@ -17,6 +17,13 @@ const [group] = user.groupId
   : [];
 
 if (!group) return Astro.redirect("/dashboard");
+const canConnect = canConnectAtmosphereGroup(group, user);
+const canUseDedicatedPublisher = !group.atmosphereDid && (group.managerId === user.did || user.role === "admin");
+const justConnected = Astro.url.searchParams.get("atmosphere") === "connected";
+const [deferredPublication] = group.atmosphereDid
+  ? await db.select({ id: PublicationOutbox.id }).from(PublicationOutbox)
+      .where(and(eq(PublicationOutbox.groupId, group.id), isNotNull(PublicationOutbox.lastError))).limit(1)
+  : [];
 
 // Slugs that cannot be used as custom short URLs (reserved by the app's routing)
 const RESERVED_SLUGS = new Set([
@@ -129,7 +136,7 @@ if (Astro.request.method === "POST") {
     const [updated] = await db.select().from(Groups).where(eq(Groups.id, group.id));
     if (updated) {
       Object.assign(group, updated);
-      if (updated.publisherDid) {
+      if (updated.publisherDid && !updated.atmosphereDid) {
         const job = await enqueueGroupPublication(updated.id);
         await reconcilePublicationOutbox({ ids: [job], limit: 1 });
       }
@@ -149,30 +156,38 @@ if (Astro.request.method === "POST") {
   {successMsg && <div class="alert alert-success">{successMsg}</div>}
   {handleWarning && <div class="alert alert-warning">{handleWarning}</div>}
   {errorMsg && <div class="alert alert-error">{errorMsg}</div>}
+  {justConnected && <div class="alert alert-success">Atmosphere Group connected. Queued events will publish in the background.</div>}
 
   <section class="form-card publisher-card">
-    <h3>ATProto publisher account</h3>
-    {group.publisherDid ? (
+    <h3>Atmosphere publishing</h3>
+    {group.atmosphereDid ? (
+      <>
+        <p class="card-desc">Public events are published as <code>{group.atmosphereDid}</code>. Your group host manages membership.</p>
+        {deferredPublication && <div class="alert alert-warning">Some events are waiting to publish. If the host revoked access, reconnect to retry them.</div>}
+        {canConnect && <a href="/dashboard/group/atmosphere" class="btn btn-ghost">Reconnect Atmosphere Group →</a>}
+      </>
+    ) : group.publisherDid ? (
       <>
         <p class="card-desc">
           Public group and gathering records are published by this dedicated account:
           <code>{group.publisherDid}</code>.
         </p>
-        <form method="POST" action="/api/groups/connect-publisher">
+        {canUseDedicatedPublisher && <form method="POST" action="/api/groups/connect-publisher">
           <button type="submit" class="btn btn-ghost">Reconnect or change account</button>
-        </form>
+        </form>}
       </>
-    ) : (
+    ) : canConnect ? (
       <>
-        <p class="card-desc">
-          Connect a dedicated ATProto account for this group. It will author the group’s public records;
-          your personal organizer account remains separate.
-        </p>
-        <form method="POST" action="/api/groups/connect-publisher">
-          <button type="submit" class="btn btn-primary">Connect group account →</button>
-        </form>
+        <p class="card-desc">Connect an existing Atmosphere Group to publish public events under its identity. This feature is experimental.</p>
+        <a href="/dashboard/group/atmosphere" class="btn btn-primary">Connect an Atmosphere Group →</a>
+        <details class="publisher-option">
+          <summary>Dedicated ATProto account setup</summary>
+          <form method="POST" action="/api/groups/connect-publisher">
+            <button type="submit" class="btn btn-ghost btn-sm">Connect dedicated account</button>
+          </form>
+        </details>
       </>
-    )}
+    ) : <p class="card-desc">The group owner chooses how to publish public events to the Atmosphere.</p>}
   </section>
 
   <form method="POST" class="group-edit-form">
@@ -317,6 +332,8 @@ if (Astro.request.method === "POST") {
 </DashboardLayout>
 
 <style>
+  .publisher-option { margin-top: 1rem; font-size: var(--text-sm); }
+  .publisher-option form { margin-top: 0.5rem; }
   .page-header {
     display: flex;
     align-items: center;

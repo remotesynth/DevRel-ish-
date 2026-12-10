@@ -121,9 +121,10 @@ async function fetchDidDocument(did: string): Promise<Record<string, unknown> | 
   try {
     const safe = await safeExternalHttpsUrl(url);
     if (!safe) return null;
-    const res = await fetch(safe, { signal: AbortSignal.timeout(5_000) });
+    const res = await fetch(safe, { redirect: "error", signal: AbortSignal.timeout(5_000) });
     if (!res.ok) return null;
-    return (await res.json()) as Record<string, unknown>;
+    const document = (await res.json()) as Record<string, unknown> | null;
+    return document?.id === did ? document : null;
   } catch {
     return null;
   }

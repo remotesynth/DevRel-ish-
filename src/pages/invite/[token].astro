@@ -36,7 +36,7 @@ if (isValid && user && Astro.request.method === "POST") {
 
     // The dedicated group publisher, not this organizer's personal account,
     // owns the public group record. Keep the update durable if it is offline.
-    if (group!.publisherDid) {
+    if (group!.publisherDid && !group!.atmosphereDid) {
       const job = await enqueueGroupPublication(group!.id);
       await reconcilePublicationOutbox({ ids: [job], limit: 1 });
     }

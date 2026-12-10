@@ -16,6 +16,7 @@ export const POST: APIRoute = async ({ locals, cookies, redirect }) => {
     : [];
 
   if (!group) return redirect("/dashboard?error=no-group");
+  if (group.atmosphereDid) return redirect("/dashboard/group");
   if (group.managerId !== locals.user.did && locals.user.role !== "admin") {
     return new Response("Only the group owner can connect its publisher account.", { status: 403 });
   }

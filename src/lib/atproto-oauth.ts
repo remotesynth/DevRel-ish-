@@ -1,11 +1,11 @@
-import { NodeOAuthClient } from "@atproto/oauth-client-node";
+import { NodeOAuthClient, type NodeSavedSessionStore, type NodeSavedStateStore } from "@atproto/oauth-client-node";
 import { db, OAuthState, OAuthSession, eq } from "astro:db";
 import { assertOAuthStorageKeyConfigured, openOAuthValue, sealOAuthValue } from "./oauth-storage";
 import { loadOAuthSigningKey } from "./oauth-key";
 
 const isDev = import.meta.env.DEV;
 
-function productionPublicUrl(): string {
+export function productionPublicUrl(): `https://${string}` {
   const raw = import.meta.env.PUBLIC_URL ?? process.env.PUBLIC_URL;
   if (!raw) throw new Error("PUBLIC_URL must be configured in production");
 
@@ -20,7 +20,7 @@ function productionPublicUrl(): string {
     throw new Error("PUBLIC_URL must use HTTPS in production");
   }
 
-  return url.origin;
+  return url.origin as `https://${string}`;
 }
 
 function getRedirectUri(): string {
@@ -39,7 +39,7 @@ function devClientId(): string {
   return `http://localhost?${params}`;
 }
 
-async function buildKeyset() {
+export async function buildKeyset() {
   const raw = import.meta.env.ATPROTO_PRIVATE_KEY_JWK ?? process.env.ATPROTO_PRIVATE_KEY_JWK;
   if (!raw) throw new Error("ATPROTO_PRIVATE_KEY_JWK must be configured in production");
   try {
@@ -51,9 +51,10 @@ async function buildKeyset() {
   }
 }
 
-function makeStores() {
-  const stateStore = {
-    async set(key: string, value: Record<string, unknown>) {
+export function makeOAuthStateStore(prefix = ""): NodeSavedStateStore {
+  return {
+    async set(state, value) {
+      const key = prefix + state;
       const serialized = sealOAuthValue(JSON.stringify(value));
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
       await db
@@ -64,7 +65,8 @@ function makeStores() {
           set: { value: serialized, expiresAt },
         });
     },
-    async get(key: string) {
+    async get(state) {
+      const key = prefix + state;
       const [row] = await db
         .select()
         .from(OAuthState)
@@ -74,15 +76,17 @@ function makeStores() {
         await db.delete(OAuthState).where(eq(OAuthState.key, key));
         return undefined;
       }
-      return JSON.parse(openOAuthValue(row.value)) as Record<string, unknown>;
+      return JSON.parse(openOAuthValue(row.value));
     },
-    async del(key: string) {
-      await db.delete(OAuthState).where(eq(OAuthState.key, key));
+    async del(state) {
+      await db.delete(OAuthState).where(eq(OAuthState.key, prefix + state));
     },
   };
+}
 
-  const sessionStore = {
-    async set(did: string, value: Record<string, unknown>) {
+function makeSessionStore(): NodeSavedSessionStore {
+  return {
+    async set(did, value) {
       const serialized = sealOAuthValue(JSON.stringify(value));
       await db
         .insert(OAuthSession)
@@ -98,14 +102,12 @@ function makeStores() {
         .from(OAuthSession)
         .where(eq(OAuthSession.did, did));
       if (!row) return undefined;
-      return JSON.parse(openOAuthValue(row.value)) as Record<string, unknown>;
+      return JSON.parse(openOAuthValue(row.value));
     },
     async del(did: string) {
       await db.delete(OAuthSession).where(eq(OAuthSession.did, did));
     },
   };
-
-  return { stateStore, sessionStore };
 }
 
 let _client: NodeOAuthClient | null = null;
@@ -117,7 +119,6 @@ export async function getOAuthClient(): Promise<NodeOAuthClient> {
   // production deployment initialize a client that would write them plainly.
   assertOAuthStorageKeyConfigured();
 
-  const { stateStore, sessionStore } = makeStores();
   const keyset = isDev ? undefined : await buildKeyset();
   const redirectUri = getRedirectUri();
   const publicUrl = isDev ? "http://localhost:4321" : productionPublicUrl();
@@ -149,8 +150,8 @@ export async function getOAuthClient(): Promise<NodeOAuthClient> {
           dpop_bound_access_tokens: true,
         },
     keyset,
-    stateStore: stateStore as any,
-    sessionStore: sessionStore as any,
+    stateStore: makeOAuthStateStore(),
+    sessionStore: makeSessionStore(),
   });
 
   return _client;

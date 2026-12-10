@@ -117,7 +117,14 @@ const ogDescription = (() => {
             </div>
           ) : null}
 
-          {!isGroupClosed && Astro.locals.user && group.atUri && group.atCid && (
+          {!isGroupClosed && group.atmosphereDid && (
+            <p class="conduct-line">
+              This community is an Atmosphere Group. <a href={`/groups/${group.slug}/contact`}>Contact the organizers</a>
+              {" "}for membership information.
+            </p>
+          )}
+
+          {!isGroupClosed && !group.atmosphereDid && Astro.locals.user && group.atUri && group.atCid && (
             <div class="join-action">
               {Astro.url.searchParams.get("joined") === "atproto" ? (
                 <span class="join-success">

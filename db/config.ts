@@ -28,13 +28,15 @@ const Groups = defineTable({
     status: column.text({ default: "active" }), // active | closed
     conductAgreedAt: column.date({ optional: true }), // organizer accepted the code of conduct
     managerId: column.text({ optional: true }), // soft ref to AppUser.did
-    // Dedicated ATProto account that authors this group's public records.
-    // It is intentionally distinct from an organizer's personal login.
+    // Public repository for the group, either a dedicated legacy account or an Atmosphere Group.
     publisherDid: column.text({ optional: true }),
-    atUri: column.text({ optional: true }),     // at:// URI of tech.devrelish.group
+    atmosphereDid: column.text({ optional: true }),
+    atmosphereGrantId: column.text({ optional: true }),
+    atUri: column.text({ optional: true }),     // group record or Atmosphere Group declaration
     atCid: column.text({ optional: true }),     // CID of the group record
     createdAt: column.date({ default: NOW }),
   },
+  indexes: [{ name: "groups_atmosphere_did", on: ["atmosphereDid"], unique: true }],
 });
 
 const Meetups = defineTable({
@@ -370,7 +372,7 @@ const OAuthState = defineTable({
   },
 });
 
-// ATProto OAuth session — persistent, keyed by DID (sub)
+// ATProto OAuth session — keyed by personal DID or by a delegated group grant ID
 const OAuthSession = defineTable({
   columns: {
     did: column.text({ primaryKey: true }),
@@ -387,6 +389,7 @@ const PublicationOutbox = defineTable({
     groupId: column.text(),
     meetupId: column.text({ optional: true }),
     payload: column.text({ optional: true }), // deletion target after local row is gone
+    revision: column.text({ optional: true }), // distinguishes work requeued during an attempt
     attempts: column.number({ default: 0 }),
     nextAttemptAt: column.date({ optional: true }),
     lastError: column.text({ optional: true }),

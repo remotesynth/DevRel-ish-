@@ -22,7 +22,7 @@
                     "group": {
                         "type": "ref",
                         "ref": "com.atproto.repo.strongRef",
-                        "description": "Strong reference to the tech.devrelish.group record this event belongs to."
+                        "description": "Strong reference to the org.atgrp.declaration or tech.devrelish.group record this event belongs to."
                     },
                     "createdAt": {
                         "type": "string",

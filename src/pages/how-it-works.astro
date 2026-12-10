@@ -63,11 +63,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div class="step-content">
             <h3>Join a group on ATProto</h3>
             <p>
-              Once a group has published to AT Protocol, signed-in members can click <strong>Join on ATProto</strong> on its page.
+              On pages for groups using a dedicated publisher account, signed-in members can click <strong>Join on ATProto</strong>.
               This writes a membership record directly to your AT Protocol PDS. Your membership lives in your
               own account, not ours, and it is readable by any compatible app. DevRel(ish) indexes public
               records to make discovery work; deleting the record from your PDS removes the public membership.
             </p>
+            <p>Connected Atmosphere Groups manage membership on their group host. Contact the organizers for joining information.</p>
           </div>
         </div>
 
@@ -163,17 +164,23 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <div class="step">
           <div class="step-num">3</div>
           <div class="step-content" id="group-publisher">
-            <h3>Connect a publisher account</h3>
+            <h3>Connect an Atmosphere Group</h3>
             <p>
-              In the <a href="/dashboard">organizer dashboard</a>, choose <strong>Connect group account</strong>
-              and authorize a dedicated ATProto account for the group. That account publishes your group's
-              public profile and the events you create here. Once the group record is published, visitors can
-              use <strong>Join on ATProto</strong> with their own accounts.
+              In the <a href="/dashboard">organizer dashboard</a>, choose <strong>Connect group</strong>.
+              Enter the DID for a group you manage on a compatible <a href="https://www.atmospheregroups.org/">Atmosphere Groups</a>
+              host and preview its profile. Continue to the host and approve event publishing using the same
+              personal Atmosphere account you used to sign in here.
             </p>
             <p>
-              If network publication is queued, DevRel(ish) retries it. If the publisher's authorization expires
-              or is revoked, open <a href="/dashboard/group">My Group</a> and choose
-              <strong>Reconnect or change account</strong> to authorize the same account again.
+              This connection is experimental. The host manages the group profile, membership, and publishing
+              permissions. DevRel(ish) manages your local group page and publishes the public events you create
+              under the group’s DID.
+            </p>
+            <p>
+              If publishing access expires or is revoked, open <a href="/dashboard/group">My Group</a> and choose
+              <strong>Reconnect Atmosphere Group</strong>. A DevRel(ish) organizer who can publish for the group
+              on its host can approve the connection again. Queued events will retry under the same group identity.
+              A dedicated ATProto account is also available from <strong>My Group</strong> for groups using that setup.
             </p>
           </div>
         </div>
@@ -281,7 +288,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <p>
               Group owners can invite co-organizers from the <a href="/dashboard/team">Team</a> page.
               Co-organizers sign in with their own Atmosphere accounts and can manage gatherings,
-              attendees, and group messages. The group owner manages team access and the publisher connection.
+              attendees, and group messages. The group owner manages dashboard access. For a connected Atmosphere
+              Group, the host decides which organizers can authorize publishing.
             </p>
           </div>
         </div>
@@ -333,8 +341,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <details class="faq-item">
           <summary>Can I connect an existing Atmosphere Group?</summary>
           <p>
-            The Atmosphere Groups connection is in a technical pilot. For publishing today, use the
-            dedicated ATProto account described in <a href="#group-publisher">Connect a publisher account</a>.
+            Yes. The experimental <a href="#group-publisher">Atmosphere Group connection</a> works with a compatible
+            group host and an organizer account with event publishing permission. Set up the group at its host
+            before connecting it to DevRel(ish).
           </p>
         </details>
 

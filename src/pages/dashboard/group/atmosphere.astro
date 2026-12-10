@@ -1,0 +1,105 @@
+---
+import { db, eq, Groups } from "astro:db";
+import DashboardLayout from "../../../layouts/DashboardLayout.astro";
+import { parseGroupDid, readAtmosphereGroup } from "../../../lib/atmosphere-group";
+import { startGroupAuthorization } from "../../../lib/atmosphere-group-oauth";
+import { canConnectAtmosphereGroup } from "../../../lib/group-publisher";
+import { SESSION_COOKIE } from "../../../lib/session";
+
+const user = Astro.locals.user;
+const browserSessionId = Astro.cookies.get(SESSION_COOKIE)?.value;
+if (!user || !browserSessionId) return Astro.redirect("/auth/login");
+if (!user.groupId) return Astro.redirect("/groups/register");
+
+const [group] = await db.select().from(Groups).where(eq(Groups.id, user.groupId));
+if (!group || !canConnectAtmosphereGroup(group, user)) return Astro.redirect("/dashboard/group");
+
+let did = group.atmosphereDid ?? "";
+let preview: Awaited<ReturnType<typeof readAtmosphereGroup>> = null;
+let consentUrl: URL | null = null;
+let error = Astro.url.searchParams.get("error") === "authorization"
+  ? "The connection could not be approved. Use the same personal account you used to sign in here and confirm it can publish events for the group."
+  : "";
+
+if (Astro.request.method === "POST") {
+  const data = await Astro.request.formData();
+  did = group.atmosphereDid ?? (String(data.get("did") ?? "").trim());
+  const target = parseGroupDid(did);
+  if (!target) {
+    error = "Enter the Atmosphere Group’s DID, as shown by its group host.";
+  } else {
+    try {
+      const [existing] = await db.select({ id: Groups.id }).from(Groups).where(eq(Groups.atmosphereDid, target));
+      if (existing && existing.id !== group.id) {
+        error = "This Atmosphere Group is already connected to another DevRel(ish) group.";
+      } else {
+        preview = await readAtmosphereGroup(target);
+        if (!preview) {
+          error = "We couldn’t find a public Atmosphere Group declaration for that DID. Check the DID and try again.";
+        } else if (data.get("action") === "authorize") {
+          consentUrl = await startGroupAuthorization({
+            groupId: group.id,
+            groupDid: target,
+            organizerDid: user.did,
+            browserSessionId,
+          });
+        }
+      }
+    } catch {
+      error = "We couldn’t reach the group host or start approval. Try again when the host is available.";
+    }
+  }
+}
+if (consentUrl) return Astro.redirect(consentUrl.href, 303);
+---
+
+<DashboardLayout title={group.atmosphereDid ? "Reconnect Atmosphere Group" : "Connect an Atmosphere Group"}>
+  <header class="connection-header">
+    <a href="/dashboard/group">← My Group</a>
+    <h1>{group.atmosphereDid ? "Reconnect Atmosphere Group" : "Connect an Atmosphere Group"}</h1>
+    <p>Experimental. Let DevRel(ish) publish public gatherings under your group’s Atmosphere identity.</p>
+  </header>
+
+  {error && <div class="alert alert-error" role="alert">{error}</div>}
+
+  <section class="form-card">
+    {preview ? (
+      <>
+        <h2>{preview.name ?? "Atmosphere Group"}</h2>
+        <p><code>{preview.did}</code></p>
+        {preview.joinPolicy && <p>Membership · {preview.joinPolicy}</p>}
+        <p>On the group host, sign in as <strong>{user.handle}</strong> and approve event publishing.</p>
+        <form method="post">
+          <input type="hidden" name="did" value={preview.did} />
+          <button type="submit" name="action" value="authorize" class="btn btn-primary">Continue to group host →</button>
+          {!group.atmosphereDid && <a class="btn btn-ghost" href="/dashboard/group/atmosphere">Use another group</a>}
+        </form>
+      </>
+    ) : (
+      <form method="post">
+        <div class="form-group">
+          <label for="group-did">Atmosphere Group DID</label>
+          <input id="group-did" name="did" value={did} placeholder="did:plc:…" maxlength="256" required readonly={!!group.atmosphereDid} spellcheck="false" />
+          <p class="form-hint">Copy this identifier from the group’s host. You’ll need permission to publish as the group.</p>
+        </div>
+        <button type="submit" class="btn btn-primary">Preview group →</button>
+      </form>
+    )}
+  </section>
+  <p class="form-hint"><a href="/how-it-works#group-publisher">Read the group setup guide</a>.</p>
+</DashboardLayout>
+
+<style>
+  .connection-header { margin-bottom: 1.5rem; }
+  .connection-header a { font-size: var(--text-sm); }
+  .form-card {
+    max-width: 40rem;
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: var(--radius-sm);
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+  }
+  .form-card h2 { font-size: var(--text-xl); margin-bottom: 0.5rem; }
+  .form-card code { overflow-wrap: anywhere; }
+  .form-card p, .form-card .form-group { margin-bottom: 1rem; }
+</style>

@@ -81,6 +81,11 @@ const lastUpdated = 'December 2026';
             identifier (DID) to identify your account and uses an authorized session to carry out actions
             you approve. The AT Protocol provider handles your password.
           </p>
+          <p>
+            When an organizer connects an Atmosphere Group, DevRel(ish) stores the group’s DID and an
+            encrypted authorization for publishing public events. The group host manages its membership
+            and decides which organizers can authorize publication.
+          </p>
 
           <h3>When you import or register for a Luma event</h3>
           <p>
@@ -147,10 +152,11 @@ const lastUpdated = 'December 2026';
           <h3>Public AT Protocol records</h3>
           <p>
             When you choose <strong>Join on ATProto</strong> or RSVP with your AT Protocol account, your
-            membership or RSVP is saved as a public record on your account's server. A connected group publisher
-            writes public group and event records, which can identify co-organizers by their DIDs. Other apps can
-            read and index these public records.
+            membership or RSVP is saved as a public record on your account's server. A dedicated publisher account
+            writes public group and event records, and its group record can identify co-organizers by their DIDs.
+            Other apps can read and index public AT Protocol records.
           </p>
+          <p>For a connected Atmosphere Group, the group’s own repository holds the public events.</p>
         </section>
 
         <section

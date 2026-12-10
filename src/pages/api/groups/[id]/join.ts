@@ -21,6 +21,10 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
     return json({ error: "Group not found." }, 404);
   }
 
+  if (group.atmosphereDid) {
+    return json({ error: "This Atmosphere Group manages membership through its group host." }, 409);
+  }
+
   if (!group.atUri || !group.atCid) {
     return json({ error: "This group is not yet published to the ATProto network." }, 400);
   }
