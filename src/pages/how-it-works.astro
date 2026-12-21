@@ -251,20 +251,32 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <div class="step">
           <div class="step-num">9</div>
           <div class="step-content" id="import-luma">
-            <h3>Import public events from Luma</h3>
+            <h3>Import and sync public events from Luma</h3>
             <p>
               Open <a href="/dashboard/gatherings/import-luma"><strong>Import from Luma</strong></a> in the
-              Gatherings dashboard. The importer is experimental. Use it for public events you organize.
+              Gatherings dashboard. Each group can connect one public calendar for experimental sync. Use it for
+              public events you organize.
             </p>
             <ol>
-              <li>On your public Luma calendar, use <a href="https://help.luma.com/p/ical-syncing"><strong>Add iCal Subscription</strong></a> to get the subscription link. Paste it into the importer or upload a public Luma <code>.ics</code> file.</li>
-              <li>Choose <strong>Preview events</strong>. Check the titles and times, select the events you want, and add a public description if you like.</li>
-              <li>Confirm that you organize the events and that their listing details are public, then publish them. Repeat imports reuse the existing listings.</li>
+              <li>On your public Luma calendar, use <a href="https://help.luma.com/p/ical-syncing"><strong>Add iCal Subscription</strong></a> to copy the link. Paste it into the importer and click <strong>Preview events</strong>.</li>
+              <li>Turn on <strong>Keep selected events synced from Luma</strong> and select the events you want. You can also select events marked <strong>Already listed</strong> to sync those existing listings.</li>
+              <li>Confirm that you organize the events and their details are public, then click <strong>Publish and sync selected events</strong>. To sync additional events later, preview the same calendar and select them.</li>
             </ol>
+
+            <h4>Manage calendar sync</h4>
             <p>
-              To add just one event, choose <strong>Single event</strong>, paste its public Luma link, and fill in
-              the title and schedule. Guests register on Luma. The import is a one-time copy, so edit the
-              DevRel(ish) listing from <strong>Gatherings</strong> if details change on Luma.
+              Open <strong>Import from Luma</strong> to see the last successful check, any errors, and listings that
+              need review. DevRel(ish) checks the calendar every 12 hours. Click <strong>Refresh calendar</strong>
+              to check it now.
+            </p>
+            <ul>
+              <li>Edit the date or time on Luma. Sync updates the existing listing, and you can still edit its title, description, and venue in DevRel(ish). Guests register on Luma.</li>
+              <li>An explicit cancellation closes registration on the DevRel(ish) listing. If an event is missing or marked private in the feed, DevRel(ish) keeps the last public listing and flags it for you to review.</li>
+              <li>Click <strong>Disconnect calendar</strong> to stop syncing and keep your listings. You can then edit their schedules on DevRel(ish) or connect a different calendar.</li>
+            </ul>
+            <p>
+              For a one-time import, leave the sync option unchecked, upload a public <code>.ics</code> file,
+              or choose <strong>Single event</strong>.
             </p>
           </div>
         </div>

@@ -2,8 +2,8 @@
 import DashboardLayout from "../../../../layouts/DashboardLayout.astro";
 import { publishOrSyncGathering, resolveCapacity, resolveLocation } from "../../../../lib/gatherings";
 import { db, Groups, Meetups } from "astro:db";
-import { eq, and } from "astro:db";
-import { isAllDayDate, lumaLocalInput, resolveLumaSchedule } from "../../../../lib/luma-schedule";
+import { eq, and, isNull } from "astro:db";
+import { isAllDayDate, lumaListingSchedule, lumaLocalInput, resolveLumaSchedule } from "../../../../lib/luma-schedule";
 import { enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../../lib/publication-outbox";
 
 if (!Astro.locals.user) return Astro.redirect("/auth/login");
@@ -26,6 +26,7 @@ const [meetup] = await db
 if (!meetup) return Astro.redirect("/dashboard/gatherings");
 
 const lumaUrl = meetup.lumaUrl;
+const lumaSynced = !!meetup.lumaFeedUrl;
 const lumaZone = meetup.lumaTimeZone ?? group.timezone;
 const lumaAllDay = isAllDayDate(meetup.lumaStartsAt);
 const savedStart = lumaLocalInput(meetup.lumaStartsAt, lumaZone);
@@ -75,7 +76,7 @@ if (Astro.request.method === "POST") {
   };
 
   let lumaSchedule: ReturnType<typeof resolveLumaSchedule> | null = null;
-  if (lumaUrl) {
+  if (lumaUrl && !lumaSynced) {
     lumaStart = form.get("lumaStart")?.toString() ?? "";
     lumaEnd = form.get("lumaEnd")?.toString() ?? "";
     try {
@@ -105,9 +106,6 @@ if (Astro.request.method === "POST") {
     const values = {
       title: vals.title,
       description: vals.description,
-      date: lumaSchedule?.date ?? meetupDate,
-      time: lumaSchedule?.time ?? vals.time,
-      endTime: lumaSchedule ? lumaSchedule.endTime : vals.endTime || null,
       mode: where.mode,
       venue: where.venue,
       joinUrl: where.joinUrl,
@@ -118,16 +116,20 @@ if (Astro.request.method === "POST") {
       tags: vals.tags || null,
       capacity: cap.capacity,
     };
-    if (lumaSchedule) {
+    if (lumaUrl) {
       const schedule = lumaSchedule;
       const job = await db.transaction(async (tx) => {
-        await tx.update(Meetups).set({ ...values, lumaStartsAt: schedule.startsAt, lumaEndsAt: schedule.endsAt })
-          .where(eq(Meetups.id, id));
+        await tx.update(Meetups).set(values).where(eq(Meetups.id, id));
+        if (schedule) {
+          await tx.update(Meetups).set(lumaListingSchedule(schedule))
+            .where(and(eq(Meetups.id, id), isNull(Meetups.lumaFeedUrl)));
+        }
         return enqueueGatheringPublication(group.id, meetup.id, tx);
       });
       if (group.publisherDid) await reconcilePublicationOutbox({ ids: [job], limit: 1 });
     } else {
-      await db.update(Meetups).set(values).where(eq(Meetups.id, id));
+      await db.update(Meetups).set({ ...values, date: meetupDate, time: vals.time, endTime: vals.endTime || null })
+        .where(eq(Meetups.id, id));
       const [updated] = await db.select().from(Meetups).where(eq(Meetups.id, id));
       if (updated) await publishOrSyncGathering(updated, group);
     }
@@ -169,14 +171,15 @@ if (Astro.request.method === "POST") {
       {lumaUrl ? (
         <>
           <p class="form-hint">Registration is managed on <a href={lumaUrl}>Luma</a>. Changes here apply to this listing.</p>
+          {lumaSynced && <p class="form-hint">Edit the schedule on Luma. <a href="/dashboard/gatherings/import-luma#luma-sync">Manage calendar sync</a>.</p>}
           <div class="form-row">
             <label class="form-group">
               <span>{lumaAllDay ? "First day" : `Starts (${lumaZone})`}</span>
-              <input name="lumaStart" type={lumaAllDay ? "date" : "datetime-local"} value={lumaStart} required />
+              <input name="lumaStart" type={lumaAllDay ? "date" : "datetime-local"} value={lumaStart} readonly={lumaSynced} required={!lumaSynced} />
             </label>
             <label class="form-group">
               <span>{lumaAllDay ? "Day after the event ends" : "Ends (optional)"}</span>
-              <input name="lumaEnd" type={lumaAllDay ? "date" : "datetime-local"} value={lumaEnd} />
+              <input name="lumaEnd" type={lumaAllDay ? "date" : "datetime-local"} value={lumaEnd} readonly={lumaSynced} />
             </label>
           </div>
         </>

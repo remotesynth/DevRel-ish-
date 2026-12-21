@@ -1,11 +1,13 @@
 import type { APIRoute } from "astro";
-import { and, db, eq, Groups, isNotNull, Meetups, or } from "astro:db";
+import { and, db, eq, Groups, isNotNull, LumaCalendarFeeds, Meetups, or } from "astro:db";
 import { normalizeMode } from "../../../lib/gathering-input";
 import {
-  lumaCalendarUid, lumaCalendarUrl, lumaEventUrl, LumaInputError, parseLumaCalendar, readLimitedText,
+  fetchLumaFeed, inspectLumaCalendar, lumaCalendarUid, lumaEventUrl, lumaFeedUrl,
+  LumaFeedError, LumaInputError, parseLumaCalendar, readLimitedText,
 } from "../../../lib/luma-import";
 import { MAX_CALENDAR_BYTES, MAX_LUMA_EVENTS, type LumaDraft } from "../../../lib/luma-import-types";
-import { resolveLumaSchedule } from "../../../lib/luma-schedule";
+import { lumaListingSchedule, resolveLumaSchedule } from "../../../lib/luma-schedule";
+import { nextLumaCheck } from "../../../lib/luma-sync";
 import { enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
 import { generateId } from "../../../lib/utils";
 
@@ -26,7 +28,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
       return json(await preview(text, group));
     }
 
-    let payload: { action?: unknown; url?: unknown; events?: unknown; confirmedPublic?: unknown };
+    let payload: { action?: unknown; url?: unknown; events?: unknown; confirmedPublic?: unknown; syncUrl?: unknown };
     try {
       payload = JSON.parse(text);
       if (!payload || typeof payload !== "object") throw new Error("Expected an object");
@@ -35,21 +37,11 @@ export const POST: APIRoute = async ({ locals, request }) => {
     }
 
     if (payload.action === "preview") {
-      const feedUrl = typeof payload.url === "string" ? lumaCalendarUrl(payload.url) : null;
+      const feedUrl = typeof payload.url === "string" ? lumaFeedUrl(payload.url) : null;
       if (!feedUrl) {
         return json({ error: "Paste the iCal subscription link from your public Luma calendar." }, 400);
       }
-      let response: Response;
-      try {
-        response = await fetch(feedUrl, { redirect: "error", signal: AbortSignal.timeout(8000) });
-      } catch {
-        return json({ error: "Luma could not be reached. Try again or upload an .ics file." }, 502);
-      }
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        return json({ error: "Luma could not return this calendar. Check the link or upload an .ics file." }, 502);
-      }
-      return json(await preview(await readLimitedText(response, MAX_CALENDAR_BYTES), group));
+      return json(await preview(await fetchLumaFeed(feedUrl), group));
     }
 
     if (payload.action !== "publish" || payload.confirmedPublic !== true) {
@@ -59,11 +51,36 @@ export const POST: APIRoute = async ({ locals, request }) => {
       return json({ error: `Select between 1 and ${MAX_LUMA_EVENTS} events.` }, 400);
     }
 
-    const events = payload.events.map((event) => eventRow(event, group));
+    const feedUrl = typeof payload.syncUrl === "string" ? lumaFeedUrl(payload.syncUrl) : null;
+    if (payload.syncUrl != null && !feedUrl) throw new LumaInputError("Use a public Luma subscription link to sync events.");
+    const feed = feedUrl ? inspectLumaCalendar(await fetchLumaFeed(feedUrl), group.timezone) : null;
+    const events = payload.events.map((value) => {
+      if (!feed || !feedUrl) return eventRow(value, group);
+      const uid = value && typeof value.uid === "string" ? lumaCalendarUid(value.uid) : null;
+      const entry = uid ? feed.entries.get(uid) : undefined;
+      if (entry?.kind !== "public") {
+        throw new LumaInputError("A selected event is no longer available on this public calendar. Preview it again.");
+      }
+      const { url, startsAt, endsAt, timeZone, mode } = entry.event;
+      return {
+        ...eventRow({ ...value, uid, url, startsAt, endsAt, timeZone, mode }, group),
+        lumaFeedUrl: feedUrl.href, lumaFeedSequence: entry.sequence,
+      };
+    });
     const { results, jobs } = await db.transaction(async (tx) => {
       const [active] = await tx.select({ id: Groups.id }).from(Groups)
         .where(and(eq(Groups.id, group.id), eq(Groups.status, "active")));
       if (!active) throw new LumaInputError("This group cannot import events.");
+
+      if (feedUrl) {
+        await tx.insert(LumaCalendarFeeds).values({
+          groupId: group.id, url: feedUrl.href, nextCheckAt: nextLumaCheck(),
+        }).onConflictDoNothing();
+        const [connected] = await tx.select().from(LumaCalendarFeeds).where(eq(LumaCalendarFeeds.groupId, group.id));
+        if (connected?.url !== feedUrl.href) {
+          throw new LumaInputError("Disconnect the current calendar before adding a different one.");
+        }
+      }
 
       const results: ImportResult[] = [];
       const jobs: string[] = [];
@@ -75,12 +92,26 @@ export const POST: APIRoute = async ({ locals, request }) => {
           continue;
         }
 
-        const [existing] = await tx.select({ id: Meetups.id, title: Meetups.title }).from(Meetups).where(and(
+        const existing = await tx.select().from(Meetups).where(and(
           eq(Meetups.groupId, group.id),
           or(eq(Meetups.lumaUrl, event.lumaUrl), event.lumaUid ? eq(Meetups.lumaUid, event.lumaUid) : undefined),
         ));
-        if (!existing) throw new Error("Conflicting Luma listing could not be read");
-        results.push({ ...existing, status: "existing" });
+        const [listing] = existing;
+        if (!listing) throw new Error("Conflicting Luma listing could not be read");
+        if ("lumaFeedUrl" in event) {
+          if (existing.length > 1 || (listing.lumaUid && listing.lumaUid !== event.lumaUid)) {
+            throw new LumaInputError("Two Luma event records match an existing listing. Review that listing before enabling sync.");
+          }
+          if (!listing.lumaFeedUrl) {
+            await tx.update(Meetups).set({
+              lumaUid: event.lumaUid, lumaFeedUrl: event.lumaFeedUrl, lumaFeedSequence: event.lumaFeedSequence,
+              date: event.date, time: event.time, endTime: event.endTime,
+              lumaStartsAt: event.lumaStartsAt, lumaEndsAt: event.lumaEndsAt, lumaTimeZone: event.lumaTimeZone,
+            }).where(eq(Meetups.id, listing.id));
+            jobs.push(await enqueueGatheringPublication(group.id, listing.id, tx));
+          }
+        }
+        results.push({ id: listing.id, title: listing.title, status: "existing" });
       }
       return { results, jobs };
     });
@@ -94,9 +125,10 @@ export const POST: APIRoute = async ({ locals, request }) => {
         console.error("[luma-import] Scheduled publication will retry:", error);
       }
     }
-    return json({ results, pending }, jobs.length ? 201 : 200);
+    return json({ results, pending, syncing: !!feedUrl }, results.some((result) => result.status === "published") ? 201 : 200);
   } catch (error) {
     if (error instanceof LumaInputError) return json({ error: error.message }, 400);
+    if (error instanceof LumaFeedError) return json({ error: error.message }, 502);
     console.error("[luma-import] Could not import events:", error);
     return json({ error: "The import could not be completed. Try again." }, 500);
   }
@@ -106,15 +138,15 @@ async function preview(text: string, group: Group) {
   const { events, unsupported } = parseLumaCalendar(text, group.timezone);
   if (events.length === 0) return { events, unsupported, truncated: false };
 
-  const existing = await db.select({ id: Meetups.id, url: Meetups.lumaUrl, uid: Meetups.lumaUid })
+  const existing = await db.select({ id: Meetups.id, url: Meetups.lumaUrl, uid: Meetups.lumaUid, feed: Meetups.lumaFeedUrl })
     .from(Meetups).where(and(eq(Meetups.groupId, group.id), isNotNull(Meetups.lumaUrl)));
-  const idsByUrl = new Map(existing.map((row) => [row.url, row.id]));
-  const idsByUid = new Map(existing.map((row) => [row.uid, row.id]));
+  const listingsByUrl = new Map(existing.map((row) => [row.url, row]));
+  const listingsByUid = new Map(existing.map((row) => [row.uid, row]));
   const available: LumaDraft[] = [];
   const imported: LumaDraft[] = [];
   for (const event of events) {
-    const existingId = idsByUid.get(event.uid) ?? idsByUrl.get(event.url);
-    if (existingId) imported.push({ ...event, existingId });
+    const listing = listingsByUid.get(event.uid) ?? listingsByUrl.get(event.url);
+    if (listing) imported.push({ ...event, existingId: listing.id, synced: !!listing.feed });
     else available.push(event);
   }
   return {
@@ -150,10 +182,9 @@ function eventRow(value: unknown, group: Group) {
   return {
     id: generateId(), groupId: group.id, title,
     description: description || "See Luma for the event details and registration.",
-    date: schedule.date, time: schedule.time, endTime: schedule.endTime,
+    ...lumaListingSchedule(schedule),
     mode, venue: mode === "virtual" ? null : venue || null,
-    lumaUrl: url, lumaUid: uid, lumaStartsAt: schedule.startsAt, lumaEndsAt: schedule.endsAt,
-    lumaTimeZone: schedule.timeZone,
+    lumaUrl: url, lumaUid: uid,
   } satisfies typeof Meetups.$inferInsert;
 }
 
