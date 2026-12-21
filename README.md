@@ -199,6 +199,20 @@ Speaker photo uploads require Cloudinary credentials. If you don't need that loc
 
 The dev seed creates placeholder users with fake DIDs — these can't actually sign in. To test the authenticated dashboard locally, sign in with a real AT Protocol account and manually set `groupId` in the `AppUser` table to one of the seeded group IDs (`group-sf` or `group-nyc`).
 
+#### Test Luma calendar sync
+
+Run `node scripts/mock-luma-feed.mjs`, then paste the URL it prints into **Gatherings → Import from Luma** on your local site. Preview the calendar, select the test event, and choose **Keep selected events synced from Luma** when publishing.
+
+Switch the snapshot at the same feed URL and click **Refresh calendar** after each command. The reschedule updates the existing listing, the missing snapshot flags it for review, and the canceled snapshot closes registration.
+
+```sh
+curl -X PUT http://127.0.0.1:4179/snapshot/rescheduled
+curl -X PUT http://127.0.0.1:4179/snapshot/missing
+curl -X PUT http://127.0.0.1:4179/snapshot/canceled
+```
+
+The mock also serves `private`, `unavailable`, and `baseline`. Refresh after each switch to see its effect. Start each scenario from a fresh import if you want to test it independently. The app accepts this mock URL in local development.
+
 ---
 
 ### Deploy

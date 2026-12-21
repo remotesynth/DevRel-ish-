@@ -1,6 +1,6 @@
 import ICAL from "ical.js";
 import { Temporal } from "@js-temporal/polyfill";
-import type { LumaDraft } from "./luma-import-types";
+import { MAX_CALENDAR_BYTES, MOCK_LUMA_FEED_URL, type LumaDraft } from "./luma-import-types";
 import { resolveLumaSchedule } from "./luma-schedule";
 import { normalizeTimeZone } from "./timezone";
 
@@ -36,11 +36,31 @@ export function lumaCalendarUrl(raw: string): URL | null {
   return new URL(`https://api2.luma.com/ics/get?entity=calendar&id=${id}`);
 }
 
+export function lumaFeedUrl(raw: string): URL | null {
+  if (import.meta.env?.DEV && raw.trim() === MOCK_LUMA_FEED_URL) return new URL(MOCK_LUMA_FEED_URL);
+  return lumaCalendarUrl(raw);
+}
+
+export async function fetchLumaFeed(url: URL): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000), cache: "no-store" });
+  } catch {
+    throw new LumaFeedError("Could not reach the Luma calendar. Try again in a moment.");
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new LumaFeedError("Luma could not return this calendar. Check the subscription link.");
+  }
+  return readLimitedText(response, MAX_CALENDAR_BYTES);
+}
+
 export function lumaCalendarUid(raw: string): string | null {
   return /^[a-z\d-]{1,100}@events\.lu(?:\.ma|ma\.com)$/i.test(raw) ? raw : null;
 }
 
 export class LumaInputError extends Error {}
+export class LumaFeedError extends Error {}
 
 export async function readLimitedText(response: Request | Response, limit: number): Promise<string> {
   if (Number(response.headers.get("Content-Length")) > limit) {
@@ -87,7 +107,14 @@ function calendarInstant(value: InstanceType<typeof ICAL.Time>, tzid: unknown, g
   return Temporal.PlainDateTime.from(value.toString()).toZonedDateTime(zone).toInstant().toString();
 }
 
-export function parseLumaCalendar(text: string, groupZone: string, now = Date.now()) {
+export type LumaFeedEntry =
+  | { kind: "public"; sequence: number; event: LumaDraft; startsAtMs: number; previewUntilMs: number }
+  | { kind: "private" | "canceled" | "unsupported"; sequence: number };
+
+// Prefer a cancellation or private entry over a public copy of the same version.
+const entryOrder = { unsupported: 0, public: 1, canceled: 2, private: 3 };
+
+export function inspectLumaCalendar(text: string, groupZone: string) {
   let calendar: InstanceType<typeof ICAL.Component>;
   try {
     calendar = new ICAL.Component(ICAL.parse(text));
@@ -96,66 +123,79 @@ export function parseLumaCalendar(text: string, groupZone: string, now = Date.no
     throw new LumaInputError("This file is not a readable iCalendar calendar.");
   }
 
-  const upcoming: Array<LumaDraft & { startMs: number; sequence: number }> = [];
-  const withheld = new Map<string, number>();
+  const entries = new Map<string, LumaFeedEntry>();
   let unsupported = 0;
   for (const event of calendar.getAllSubcomponents("vevent")) {
+    const uid = lumaCalendarUid(textValue(event, "uid"));
+    const rawSequence = Number(event.getFirstPropertyValue("sequence"));
+    const sequence = Number.isSafeInteger(rawSequence) && rawSequence >= 0 ? rawSequence : 0;
     try {
-      const status = textValue(event, "status").toUpperCase();
-      const visibility = textValue(event, "class").toUpperCase();
-      const uid = lumaCalendarUid(textValue(event, "uid"));
-      const sequence = Number(event.getFirstPropertyValue("sequence")) || 0;
-      if (status === "CANCELLED" || (visibility && visibility !== "PUBLIC")) {
-        if (uid) withheld.set(uid, Math.max(sequence, withheld.get(uid) ?? 0));
-        continue;
-      }
-
-      const startProperty = event.getFirstProperty("dtstart");
-      const start = startProperty?.getFirstValue();
-      if (!(start instanceof ICAL.Time)) throw new Error("Missing start");
-      const tzid = startProperty?.getParameter("tzid");
-      const startsAt = calendarInstant(start, tzid, groupZone);
-      const timeZone = (typeof tzid === "string" && normalizeTimeZone(tzid)) || groupZone;
-      const startSchedule = resolveLumaSchedule(startsAt, null, timeZone);
-      if (startSchedule.endMs <= now) continue;
-
-      const url = eventLink(event);
-      const title = [...textValue(event, "summary")].slice(0, 100).join("");
-      if (!uid || !url || !title || ["rrule", "rdate", "recurrence-id"].some((key) => event.hasProperty(key))) {
-        throw new Error("Unsupported Luma entry");
-      }
-
-      const endProperty = event.getFirstProperty("dtend");
-      const end = endProperty?.getFirstValue() ?? (event.hasProperty("duration") ? new ICAL.Event(event).endDate : null);
-      if (end !== null && !(end instanceof ICAL.Time)) throw new Error("Invalid end");
-      const endsAt = end ? calendarInstant(end, endProperty?.getParameter("tzid") ?? tzid, groupZone) : null;
-      const schedule = resolveLumaSchedule(startsAt, endsAt, timeZone);
-      const location = textValue(event, "location");
-      upcoming.push({
-        url, uid, title,
-        startsAt: schedule.startsAt,
-        endsAt: schedule.endsAt,
-        timeZone: schedule.timeZone,
-        mode: /^(?:https:\/\/|online\b)/i.test(location) ? "virtual" : "inperson",
-        startMs: schedule.startMs,
-        sequence,
-      });
+      if (!uid) throw new Error("Missing Luma UID");
+      saveEntry(uid, readFeedEntry(event, uid, sequence, groupZone));
     } catch {
       unsupported++;
+      if (uid) saveEntry(uid, { kind: "unsupported", sequence });
     }
   }
+  return { entries, unsupported };
 
-  const seenUids = new Set<string>();
+  function saveEntry(uid: string, entry: LumaFeedEntry) {
+    const existing = entries.get(uid);
+    if (!existing || entry.sequence > existing.sequence ||
+      (entry.sequence === existing.sequence && entryOrder[entry.kind] > entryOrder[existing.kind])) {
+      entries.set(uid, entry);
+    }
+  }
+}
+
+function readFeedEntry(
+  event: InstanceType<typeof ICAL.Component>, uid: string, sequence: number, groupZone: string,
+): LumaFeedEntry {
+  const visibility = textValue(event, "class").toUpperCase();
+  if (["rrule", "rdate", "recurrence-id"].some((key) => event.hasProperty(key))) {
+    throw new Error("Unsupported recurrence");
+  }
+  if (visibility && visibility !== "PUBLIC") return { kind: "private", sequence };
+  if (textValue(event, "status").toUpperCase() === "CANCELLED") return { kind: "canceled", sequence };
+
+  const url = eventLink(event);
+  const title = [...textValue(event, "summary")].slice(0, 100).join("");
+  if (!url || !title) throw new Error("Missing Luma listing details");
+  const startProperty = event.getFirstProperty("dtstart");
+  const start = startProperty?.getFirstValue();
+  if (!(start instanceof ICAL.Time)) throw new Error("Missing start");
+  const tzid = startProperty?.getParameter("tzid");
+  const startsAt = calendarInstant(start, tzid, groupZone);
+  const timeZone = (typeof tzid === "string" && normalizeTimeZone(tzid)) || groupZone;
+  const endProperty = event.getFirstProperty("dtend");
+  const end = endProperty?.getFirstValue() ?? (event.hasProperty("duration") ? new ICAL.Event(event).endDate : null);
+  if (end !== null && !(end instanceof ICAL.Time)) throw new Error("Invalid end");
+  const endsAt = end ? calendarInstant(end, endProperty?.getParameter("tzid") ?? tzid, groupZone) : null;
+  const schedule = resolveLumaSchedule(startsAt, endsAt, timeZone);
+  return {
+    kind: "public", sequence, startsAtMs: schedule.startMs,
+    previewUntilMs: start.isDate ? resolveLumaSchedule(startsAt, null, timeZone).endMs : schedule.startMs,
+    event: {
+      url, uid, title, startsAt: schedule.startsAt, endsAt: schedule.endsAt, timeZone: schedule.timeZone,
+      mode: /^(?:https:\/\/|online\b)/i.test(textValue(event, "location")) ? "virtual" : "inperson",
+    },
+  };
+}
+
+export function parseLumaCalendar(text: string, groupZone: string, now = Date.now()) {
+  const { entries, unsupported } = inspectLumaCalendar(text, groupZone);
   const seenUrls = new Set<string>();
-  const events = upcoming.sort((a, b) => b.sequence - a.sequence)
-    .filter(({ uid, url, sequence }) => {
-      if (!uid || (withheld.get(uid) ?? -1) >= sequence || seenUids.has(uid) || seenUrls.has(url)) return false;
-      seenUids.add(uid);
-      seenUrls.add(url);
+  const events = [...entries.values()]
+    .filter((entry) => entry.kind === "public")
+    .filter((entry) => entry.previewUntilMs > now)
+    .sort((a, b) => b.sequence - a.sequence)
+    .filter(({ event }) => {
+      if (seenUrls.has(event.url)) return false;
+      seenUrls.add(event.url);
       return true;
     })
-    .sort((a, b) => a.startMs - b.startMs)
-    .map(({ startMs, sequence, ...event }) => event);
+    .sort((a, b) => a.startsAtMs - b.startsAtMs)
+    .map(({ event }) => event);
 
   return { events, unsupported };
 }

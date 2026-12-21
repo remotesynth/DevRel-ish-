@@ -1,5 +1,5 @@
 ---
-import { and, db, eq, Groups } from "astro:db";
+import { and, db, eq, Groups, LumaCalendarFeeds, Meetups } from "astro:db";
 import ImportLumaForm from "../../../components/meetups/ImportLumaForm";
 import DashboardLayout from "../../../layouts/DashboardLayout.astro";
 import { normalizeTimeZone } from "../../../lib/timezone";
@@ -10,6 +10,22 @@ if (!user.groupId) return Astro.redirect("/dashboard");
 
 const [group] = await db.select().from(Groups).where(and(eq(Groups.id, user.groupId), eq(Groups.status, "active")));
 if (!group) return Astro.redirect("/dashboard");
+
+const timeZone = normalizeTimeZone(group.timezone) ?? "UTC";
+const [feed] = await db.select().from(LumaCalendarFeeds).where(eq(LumaCalendarFeeds.groupId, group.id));
+const synced = feed ? await db.select({
+  id: Meetups.id, title: Meetups.title, issue: Meetups.lumaSyncIssue,
+}).from(Meetups).where(and(eq(Meetups.groupId, group.id), eq(Meetups.lumaFeedUrl, feed.url))) : [];
+const issues = synced.filter((listing) => listing.issue);
+const issueLabels: Record<string, string> = {
+  missing: "Missing from the calendar",
+  private: "Marked private in the calendar",
+  unsupported: "Calendar entry needs review",
+};
+const result = Astro.url.searchParams.get("sync");
+const checkedAt = feed?.lastCheckedAt && new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium", timeStyle: "short", timeZone,
+}).format(feed.lastCheckedAt);
 ---
 
 <DashboardLayout title="Import from Luma">
@@ -18,9 +34,35 @@ if (!group) return Astro.redirect("/dashboard");
     <header>
       <div class="luma-title"><h1>Import from Luma</h1><span class="luma-experimental">Experimental</span></div>
       <p>Publish Luma events for <strong>{group.name}</strong>. Guests register on Luma.</p>
-      <p class="form-hint">This is a one-time import. Future changes on Luma require a manual update on DevRel(ish). <a href="/how-it-works#import-luma">Read the Luma import guide</a>.</p>
+      <p class="form-hint">Use a public subscription link to sync selected events. <a href="/how-it-works#import-luma">Read the Luma import and sync guide</a>.</p>
     </header>
-    <ImportLumaForm client:load timeZone={normalizeTimeZone(group.timezone) ?? "UTC"} />
+    {result === "disconnected" && <p class="alert alert-success" role="status">Calendar disconnected. Your listings are still available.</p>}
+    {feed && (
+      <section class="luma-form luma-fields" id="luma-sync">
+        <h2>Luma calendar sync</h2>
+        <p>{synced.length} {synced.length === 1 ? "listing" : "listings"} synced. DevRel(ish) checks this calendar every 12 hours.</p>
+        {checkedAt && <p class="form-hint">Last successful check {checkedAt} ({timeZone})</p>}
+        {result === "refreshed" && <p class="alert alert-success" role="status">Calendar refreshed.</p>}
+        {result === "busy" && <p class="form-hint" role="status">A calendar check is already running.</p>}
+        {feed.lastError && <p class="alert alert-error" role="alert">{feed.lastError}</p>}
+        {issues.length > 0 && (
+          <>
+            <p>Review these listings. DevRel(ish) kept their last public details.</p>
+            <ul class="sync-issues">
+              {issues.map((listing) => <li>
+                <a href={`/dashboard/gatherings/${listing.id}/edit`}>{listing.title}</a>
+                <small>{issueLabels[listing.issue!] ?? issueLabels.unsupported}</small>
+              </li>)}
+            </ul>
+          </>
+        )}
+        <form class="luma-actions" method="post" action="/api/import/luma-sync">
+          <button class="btn btn-secondary" name="action" value="refresh">Refresh calendar</button>
+          <button class="btn btn-ghost" name="action" value="disconnect">Disconnect calendar</button>
+        </form>
+      </section>
+    )}
+    <ImportLumaForm client:load timeZone={timeZone} connectedUrl={feed?.url} />
   </div>
 </DashboardLayout>
 
@@ -29,6 +71,8 @@ if (!group) return Astro.redirect("/dashboard");
   .luma-import header { display: grid; gap: var(--space-2xs); }
   .luma-import header p { margin: 0; }
   .luma-back { justify-self: start; font-size: var(--text-sm); }
+  .sync-issues { margin-block: 0; }
+  .sync-issues small { display: block; }
   .luma-title { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
   .luma-title h1 { margin: 0; }
   .luma-experimental { padding: var(--space-3xs) var(--space-2xs); background: var(--color-notice-wash); color: var(--color-notice); font-size: var(--text-xs); border-radius: var(--radius-sm); }

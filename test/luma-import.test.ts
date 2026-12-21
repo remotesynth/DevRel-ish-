@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { lumaCalendarUrl, lumaEventUrl, parseLumaCalendar, readLimitedText } from "../src/lib/luma-import";
+import { inspectLumaCalendar, lumaCalendarUrl, lumaEventUrl, lumaFeedUrl, parseLumaCalendar, readLimitedText } from "../src/lib/luma-import";
+import { MOCK_LUMA_FEED_URL } from "../src/lib/luma-import-types";
 import { lumaEventInstant, resolveLumaSchedule } from "../src/lib/luma-schedule";
 import { buildCalendarEvent } from "../src/lib/atproto-records";
 
@@ -15,6 +17,7 @@ test("Luma URLs normalize aliases and limit subscriptions to public calendars", 
     "https://api2.luma.com/ics/get?entity=calendar&id=cal-Public123");
   assert.equal(lumaCalendarUrl("https://api2.luma.com/ics/get?entity=user&id=cal-Public123"), null);
   assert.equal(lumaCalendarUrl("https://api2.luma.com/ics/get?entity=calendar&id=cal-Public123&token=private"), null);
+  assert.equal(lumaFeedUrl(MOCK_LUMA_FEED_URL), null);
 });
 
 test("Luma feed preserves exact times and all-day dates while excluding private details and canceled versions", () => {
@@ -47,6 +50,30 @@ test("Luma feed preserves exact times and all-day dates while excluding private 
   assert.equal(result.events[1].startsAt, "2026-11-06");
   assert.equal(result.events[1].endsAt, "2026-11-08");
   assert.equal(lumaEventInstant(result.events[1].endsAt!, "America/New_York"), "2026-11-08T05:00:00Z");
+});
+
+test("mock Luma calendar snapshots track an event by the same UID across a reschedule", () => {
+  function snapshotText(name: string) {
+    const file = new URL(`./fixtures/luma/${name}.ics`, import.meta.url);
+    return readFileSync(file, "utf8");
+  }
+  function readSnapshot(name: string) {
+    return parseLumaCalendar(snapshotText(name), "America/New_York", Date.parse("2027-02-01")).events;
+  }
+
+  const [original, control] = readSnapshot("baseline");
+  const [rescheduled, unchanged] = readSnapshot("rescheduled");
+  assert.equal(original.startsAt, "2027-02-10T18:00:00.000Z");
+  assert.equal(rescheduled.startsAt, "2027-02-11T19:00:00.000Z");
+  assert.equal(rescheduled.uid, original.uid);
+  assert.equal(rescheduled.url, original.url);
+  assert.deepEqual(unchanged, control);
+
+  for (const state of ["canceled", "private", "missing"]) {
+    assert.deepEqual(readSnapshot(state), [control], state);
+    const { entries } = inspectLumaCalendar(snapshotText(state), "America/New_York");
+    assert.equal(entries.get(original.uid!)?.kind ?? "missing", state);
+  }
 });
 
 test("manual imports support cross-midnight events and reject an ambiguous DST start", () => {

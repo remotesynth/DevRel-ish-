@@ -68,12 +68,28 @@ const Meetups = defineTable({
     lumaStartsAt: column.text({ optional: true }), // UTC instant or all-day date
     lumaEndsAt: column.text({ optional: true }),
     lumaTimeZone: column.text({ optional: true }),
+    lumaFeedUrl: column.text({ optional: true }),
+    lumaFeedSequence: column.number({ optional: true }),
+    lumaSyncIssue: column.text({ optional: true }),
     createdAt: column.date({ default: NOW }),
   },
   indexes: [
     { name: "meetups_group_luma_url", on: ["groupId", "lumaUrl"], unique: true },
     { name: "meetups_group_luma_uid", on: ["groupId", "lumaUid"], unique: true },
   ],
+});
+
+const LumaCalendarFeeds = defineTable({
+  columns: {
+    groupId: column.text({ primaryKey: true }),
+    url: column.text(),
+    nextCheckAt: column.date(),
+    lastCheckedAt: column.date({ optional: true }),
+    lastError: column.text({ optional: true }),
+    refreshId: column.text({ optional: true }),
+    leaseUntil: column.date({ optional: true }),
+  },
+  indexes: [{ name: "luma_feeds_next_check", on: ["nextCheckAt"] }],
 });
 
 const RSVPs = defineTable({
@@ -402,6 +418,7 @@ export default defineDb({
   tables: {
     Groups,
     Meetups,
+    LumaCalendarFeeds,
     RSVPs,
     GatheringSpeakers,
     GatheringSessions,

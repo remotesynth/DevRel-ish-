@@ -57,3 +57,14 @@ export function resolveLumaSchedule(start: string, end: string | null, timeZone:
     endMs: last?.epochMilliseconds ?? first.epochMilliseconds,
   };
 }
+
+export function lumaListingSchedule(schedule: ReturnType<typeof resolveLumaSchedule>) {
+  return {
+    date: schedule.date,
+    time: schedule.time,
+    endTime: schedule.endTime,
+    lumaStartsAt: schedule.startsAt,
+    lumaEndsAt: schedule.endsAt,
+    lumaTimeZone: schedule.timeZone,
+  };
+}
