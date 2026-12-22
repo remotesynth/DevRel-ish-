@@ -22,6 +22,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
           did: row.did,
           handle: row.handle,
           displayName: row.displayName ?? null,
+          avatarUrl: row.avatarUrl ?? null,
           role: row.role,
           groupId: row.groupId ?? null,
         };

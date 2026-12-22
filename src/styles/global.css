@@ -582,6 +582,23 @@ hr {
   outline-offset: 2px;
 }
 
+.skip-link {
+  position: fixed;
+  z-index: var(--z-modal);
+  inset-block-start: 0.75rem;
+  inset-inline-start: var(--page-gutter);
+  transform: translateY(-200%);
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--radius-xs);
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+  color: var(--color-paper);
+}
+
 /* ── Page-load orchestration · one sequence, staggered by DOM index ───────── */
 .reveal {
   opacity: 0;

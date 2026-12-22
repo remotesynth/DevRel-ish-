@@ -109,8 +109,31 @@ export function buildUriLocation(uri: string, name?: string): UriLocation | null
  * apps will reject. Note the field names: the lexicon says `locality` (not
  * `city`) and `region` (not `state`).
  */
+const regionNames = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+let regionsByName: Map<string, string> | undefined;
+
+function countryCode(input: string | null | undefined): string | null {
+  const country = input?.trim();
+  if (!country) return null;
+  const upper = country.toUpperCase();
+  if (upper === "UK") return "GB";
+  if (upper === "USA" || upper === "UNITED STATES OF AMERICA") return "US";
+  if (/^[A-Z]{2}$/.test(upper)) return regionNames.of(upper) ? upper : null;
+  if (!regionsByName) {
+    regionsByName = new Map();
+    for (const a of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+      for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+        const code = a + b;
+        const name = regionNames.of(code)?.toLowerCase();
+        if (name && !regionsByName.has(name)) regionsByName.set(name, code);
+      }
+    }
+  }
+  return regionsByName.get(country.toLowerCase()) ?? null;
+}
+
 export function buildAddress(input: AddressInput): AddressRecord | null {
-  const country = input.country?.trim();
+  const country = countryCode(input.country);
   if (!country) return null;
 
   const address: AddressRecord = { $type: ADDRESS_NSID, country };

@@ -4,7 +4,7 @@ import { and, AtEvents, BlueskyEventPosts, db, eq, Groups, gte, isNull, lte, Mee
 import { formatPlace, parseUris, sourceAppName } from "./at-events";
 import { resolvePdsEndpoint } from "./atproto-identity";
 import { pdsPut } from "./atproto-repo";
-import { buildStartsAt, EVENT_NSID, EventMode } from "./atproto-records";
+import { buildStartsAt, EventMode } from "./atproto-records";
 import {
   BLUESKY_POST_NSID, blueskyEventPost, communityEventPath, communityEventTimeZone,
   isUpcomingPublicEvent, type EventPostCandidate,
@@ -12,6 +12,8 @@ import {
 import { lumaEventUrl } from "./luma-import";
 import { lumaEventInstant } from "./luma-schedule";
 import { normalizeTimeZone } from "./timezone";
+import { publicGathering } from "./gathering-visibility";
+import { isCommunityEventHidden, isListedCommunityEvent } from "./community-event-moderation";
 
 const DAY = 86_400_000;
 const HORIZON = 30 * DAY;
@@ -28,13 +30,13 @@ async function candidatesFor(publisherDid: AtprotoDid, origin: string, now: numb
       date: Meetups.date, time: Meetups.time, mode: Meetups.mode, city: Meetups.city, country: Meetups.country,
       lumaUrl: Meetups.lumaUrl, lumaStartsAt: Meetups.lumaStartsAt, lumaTimeZone: Meetups.lumaTimeZone,
       groupCity: Groups.city, groupCountry: Groups.country, timezone: Groups.timezone,
-      groupName: Groups.name, publisherDid: Groups.publisherDid,
+      groupName: Groups.name,
     }).from(Meetups)
       .innerJoin(Groups, eq(Groups.id, Meetups.groupId))
       .leftJoin(BlueskyEventPosts, and(eq(BlueskyEventPosts.publisherDid, publisherDid),
         or(eq(BlueskyEventPosts.meetupId, Meetups.id), eq(BlueskyEventPosts.eventUri, Meetups.atEventUri),
           eq(BlueskyEventPosts.lumaUrl, Meetups.lumaUrl))))
-      .where(and(eq(Groups.status, "active"),
+      .where(and(publicGathering, eq(Groups.status, "active"),
         gte(Meetups.date, earliest), lte(Meetups.date, latest))),
     db.select({
       uri: AtEvents.uri, title: AtEvents.name, start: AtEvents.startsAt, mode: AtEvents.mode,
@@ -42,7 +44,7 @@ async function candidatesFor(publisherDid: AtprotoDid, origin: string, now: numb
     }).from(AtEvents)
       .leftJoin(Meetups, eq(Meetups.atEventUri, AtEvents.uri))
       .leftJoin(BlueskyEventPosts, and(eq(BlueskyEventPosts.publisherDid, publisherDid), eq(BlueskyEventPosts.eventUri, AtEvents.uri)))
-      .where(and(eq(AtEvents.topical, true), isNull(Meetups.id), isNull(BlueskyEventPosts.publishedAt),
+      .where(and(eq(AtEvents.topical, true), isListedCommunityEvent(AtEvents.uri), isNull(Meetups.id), isNull(BlueskyEventPosts.publishedAt),
         gte(AtEvents.startsAt, earliest.toISOString().slice(0, 10)), lte(AtEvents.startsAt, latest.toISOString()))),
   ]);
 
@@ -52,16 +54,14 @@ async function candidatesFor(publisherDid: AtprotoDid, origin: string, now: numb
     const lumaUrl = event.lumaUrl ? lumaEventUrl(event.lumaUrl) : null;
     if (lumaUrl) localLumaUrls.add(lumaUrl);
     if (event.status !== "active" || event.promotedAt) continue;
-    const timeZone = normalizeTimeZone(event.lumaTimeZone ?? event.timezone);
+    const timeZone = normalizeTimeZone(event.adopted ? "UTC" : event.lumaTimeZone ?? event.timezone);
     if (!timeZone || !event.title.trim()) continue;
     try {
-      const startsAt = event.lumaStartsAt ?? buildStartsAt(event.date, event.time, timeZone);
+      const startsAt = event.adopted ? event.date.toISOString() : event.lumaStartsAt ?? buildStartsAt(event.date, event.time, timeZone);
       const startsAtMs = Date.parse(lumaEventInstant(startsAt, timeZone));
       if (!isUpcomingPublicEvent(startsAtMs, null, now, now + HORIZON)) continue;
-      const eventUri = event.eventUri ?? (event.publisherDid
-        ? `at://${event.publisherDid}/${EVENT_NSID}/gathering-${event.id}` : null);
       candidates.push({
-        meetupId: event.id, eventUri, lumaUrl,
+        meetupId: event.id, eventUri: event.eventUri, lumaUrl,
         title: event.title, startsAt, startsAtMs, timeZone,
         place: event.mode === "virtual" ? "Online" : [event.city ?? event.groupCity, event.country ?? event.groupCountry].filter(Boolean).join(", "),
         attribution: `${event.adopted ? "Listed by" : "Hosted by"} ${event.groupName}`,
@@ -155,6 +155,7 @@ export async function publishUpcomingEventsToBluesky() {
   let failed = 0;
   for (const event of events) {
     if (posted + failed >= MAX_POSTS_PER_RUN) break;
+    if (event.eventUri && await isCommunityEventHidden(event.eventUri)) continue;
     const post = await claim(did, event);
     if (!post) continue;
     session ??= await loginBrand(did, password);

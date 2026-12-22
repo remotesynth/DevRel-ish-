@@ -1,4 +1,6 @@
 ---
+import { publicGathering } from "../../lib/gathering-visibility";
+import { isListedCommunityEvent } from "../../lib/community-event-moderation";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import GatheringCard from "../../components/meetups/GatheringCard.astro";
 import AtEventCard from "../../components/meetups/AtEventCard.astro";
@@ -24,7 +26,7 @@ const approvedGroupIds = new Set(approvedGroups.map(g => g.id));
 const allUpcoming = await db
   .select()
   .from(Meetups)
-  .where(and(eq(Meetups.status, "active"), gte(Meetups.date, today)))
+  .where(and(publicGathering, eq(Meetups.status, "active"), gte(Meetups.date, today)))
   .orderBy(asc(Meetups.date));
 
 const upcoming = allUpcoming.filter(m => approvedGroupIds.has(m.groupId));
@@ -90,7 +92,7 @@ const externalEvents = !hasFilters
       .leftJoin(AtGroups, eq(AtGroups.uri, AtEventMeta.groupUri))
       // Only events that are actually about tech — the calendar lexicon is
       // shared by the whole Atmosphere.
-      .where(and(gte(AtEvents.startsAt, todayIso), eq(AtEvents.topical, true)))
+      .where(and(gte(AtEvents.startsAt, todayIso), eq(AtEvents.topical, true), isListedCommunityEvent(AtEvents.uri)))
       .orderBy(asc(AtEvents.startsAt))
       .limit(30)
       .then((rows) => {

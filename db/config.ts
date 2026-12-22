@@ -57,12 +57,15 @@ const Meetups = defineTable({
     eventContext: column.text({ optional: true }),
     tags: column.text({ optional: true }),
     capacity: column.number({ optional: true }), // null = unlimited
-    status: column.text({ default: "active" }), // active | canceled
+    status: column.text({ default: "active" }), // active | canceled | unavailable
     atEventUri: column.text({ optional: true }), // at:// URI of community.lexicon.calendar.event
     atEventCid: column.text({ optional: true }), // CID of the event record
     atMetaUri: column.text({ optional: true }),  // at:// URI of tech.devrelish.event.meta
     atMetaCid: column.text({ optional: true }),  // CID of the meta record
     adopted: column.boolean({ default: false }), // event record came from another app; we don't own it
+    atSourceCheckedAt: column.date({ optional: true }),
+    atSourceEndsAt: column.text({ optional: true }),
+    atSourceUrl: column.text({ optional: true }),
     lumaUrl: column.text({ optional: true }),
     lumaUid: column.text({ optional: true }),
     lumaStartsAt: column.text({ optional: true }), // UTC instant or all-day date
@@ -74,6 +77,7 @@ const Meetups = defineTable({
     createdAt: column.date({ default: NOW }),
   },
   indexes: [
+    { name: "meetups_at_event_uri", on: ["atEventUri"] },
     { name: "meetups_group_luma_url", on: ["groupId", "lumaUrl"], unique: true },
     { name: "meetups_group_luma_uid", on: ["groupId", "lumaUid"], unique: true },
   ],
@@ -134,6 +138,7 @@ const GatheringSpeakers = defineTable({
     speakerJobTitle: column.text({ optional: true }),
     speakerCompany: column.text({ optional: true }),
     speakerImageUrl: column.text({ optional: true }),
+    speakerImageAlt: column.text({ optional: true }),
     speakerBio: column.text({ optional: true }),
     sortOrder: column.number({ default: 0 }),
     createdAt: column.date({ default: NOW }),
@@ -192,6 +197,23 @@ const BackfilledRepos = defineTable({
     did: column.text({ primaryKey: true }),
     records: column.number({ default: 0 }),
     backfilledAt: column.text(),
+  },
+});
+
+const AtInactiveRepos = defineTable({
+  columns: {
+    did: column.text({ primaryKey: true }),
+  },
+});
+
+const CommunityEventModeration = defineTable({
+  columns: {
+    uri: column.text({ primaryKey: true }),
+    title: column.text(),
+    reason: column.text({ optional: true }),
+    reportedAt: column.date({ optional: true }),
+    reviewedAt: column.date({ optional: true }),
+    hidden: column.boolean({ default: false }),
   },
 });
 
@@ -363,6 +385,7 @@ const AppUser = defineTable({
     did: column.text({ primaryKey: true }),
     handle: column.text(),
     displayName: column.text({ optional: true }),
+    avatarUrl: column.text({ optional: true }),
     role: column.text({ default: "user" }),   // "admin" | "user"
     groupId: column.text({ optional: true }), // soft ref to Groups.id
     createdAt: column.date({ default: NOW }),
@@ -414,6 +437,14 @@ const PublicationOutbox = defineTable({
   },
 });
 
+const RepoRecordKeys = defineTable({
+  columns: {
+    subject: column.text({ primaryKey: true }),
+    rkey: column.text(),
+    createdAt: column.date(),
+  },
+});
+
 const BlueskyEventPosts = defineTable({
   columns: {
     rkey: column.text({ primaryKey: true }),
@@ -455,9 +486,12 @@ export default defineDb({
     OAuthState,
     OAuthSession,
     PublicationOutbox,
+    RepoRecordKeys,
     BlueskyEventPosts,
     JetstreamCursor,
     BackfilledRepos,
+    AtInactiveRepos,
+    CommunityEventModeration,
     AtEvents,
     AtRsvps,
     AtGroups,

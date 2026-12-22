@@ -1,10 +1,10 @@
 ---
 import DashboardLayout from "../../../../layouts/DashboardLayout.astro";
-import { publishOrSyncGathering, resolveCapacity, resolveLocation } from "../../../../lib/gatherings";
+import { resolveCapacity, resolveLocation } from "../../../../lib/gatherings";
 import { db, Groups, Meetups } from "astro:db";
 import { eq, and, isNull } from "astro:db";
 import { isAllDayDate, lumaListingSchedule, lumaLocalInput, resolveLumaSchedule } from "../../../../lib/luma-schedule";
-import { enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../../lib/publication-outbox";
+import { enqueueAdoptedGatheringClaim, enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../../lib/publication-outbox";
 
 if (!Astro.locals.user) return Astro.redirect("/auth/login");
 const user = Astro.locals.user;
@@ -55,7 +55,25 @@ let vals = {
   capacity: meetup.capacity == null ? "" : String(meetup.capacity),
 };
 
-if (Astro.request.method === "POST") {
+if (Astro.request.method === "POST" && meetup.adopted) {
+  const form = await Astro.request.formData();
+  vals.eventContext = form.get("eventContext")?.toString().trim() ?? "";
+  vals.tags = form.get("tags")?.toString().trim() ?? "";
+  vals.capacity = form.get("capacity")?.toString().trim() ?? "";
+  const cap = resolveCapacity(vals.capacity);
+  if ("error" in cap) {
+    result = { type: "error", message: cap.error };
+  } else if (vals.eventContext.length > 200) {
+    result = { type: "error", message: "Event context must be 200 characters or fewer." };
+  } else {
+    await db.update(Meetups).set({
+      eventContext: vals.eventContext || null, tags: vals.tags || null, capacity: cap.capacity,
+    }).where(eq(Meetups.id, meetup.id));
+    const job = await enqueueAdoptedGatheringClaim(group.id, meetup.id);
+    if (group.publisherDid) await reconcilePublicationOutbox({ ids: [job], limit: 1 });
+    result = { type: "success" };
+  }
+} else if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
 
   vals = {
@@ -128,10 +146,12 @@ if (Astro.request.method === "POST") {
       });
       if (group.publisherDid) await reconcilePublicationOutbox({ ids: [job], limit: 1 });
     } else {
-      await db.update(Meetups).set({ ...values, date: meetupDate, time: vals.time, endTime: vals.endTime || null })
-        .where(eq(Meetups.id, id));
-      const [updated] = await db.select().from(Meetups).where(eq(Meetups.id, id));
-      if (updated) await publishOrSyncGathering(updated, group);
+      const job = await db.transaction(async (tx) => {
+        await tx.update(Meetups).set({ ...values, date: meetupDate, time: vals.time, endTime: vals.endTime || null })
+          .where(eq(Meetups.id, id));
+        return enqueueGatheringPublication(group.id, meetup.id, tx);
+      });
+      if (group.publisherDid) await reconcilePublicationOutbox({ ids: [job], limit: 1 });
     }
 
     result = { type: "success" };
@@ -152,7 +172,17 @@ if (Astro.request.method === "POST") {
       </div>
     )}
 
-    <form method="POST" class="meetup-form" data-luma={lumaUrl ? "true" : undefined}>
+    {meetup.adopted ? (
+      <form method="POST" class="meetup-form">
+        {result?.type === "error" && <div class="alert alert-error" role="alert">{result.message}</div>}
+        <h2>{meetup.title}</h2>
+        <p class="form-hint">Edit the event details and schedule in the app that published it. {meetup.atSourceUrl && <a href={meetup.atSourceUrl}>Open the original listing</a>}</p>
+        <label class="form-group">Event context <input name="eventContext" value={vals.eventContext} maxlength="200" /></label>
+        <label class="form-group">Tags <input name="tags" value={vals.tags} /></label>
+        <label class="form-group">Capacity <input name="capacity" type="number" min="1" value={vals.capacity} /></label>
+        <div><button type="submit" class="btn btn-primary">Save changes</button></div>
+      </form>
+    ) : <form method="POST" class="meetup-form" data-luma={lumaUrl ? "true" : undefined}>
       {result?.type === "error" && (
         <div class="alert alert-error" role="alert">{result.message}</div>
       )}
@@ -269,7 +299,7 @@ if (Astro.request.method === "POST") {
         <button type="submit" class="btn btn-primary">Save changes →</button>
         <a href="/dashboard/gatherings" class="btn btn-ghost">Cancel</a>
       </div>
-    </form>
+    </form>}
   </div>
 </DashboardLayout>
 

@@ -8,7 +8,9 @@
 // Public records in an ATProto repo are readable by anyone.
 
 import type { OAuthSession } from "@atproto/oauth-client-node";
+import { isValidTid } from "@atproto/syntax";
 import { resolvePdsEndpoint, HANDLE_RE } from "./atproto-identity";
+import { validateRepoRecord } from "./atproto-validation";
 
 const TIMEOUT_MS = 8_000;
 
@@ -27,8 +29,8 @@ export interface RepoRecord<T = Record<string, unknown>> {
 /** `at://did/collection/rkey` → its parts, or null if the string isn't one. */
 export function parseAtUri(uri: string): AtUriParts | null {
   if (!uri.startsWith("at://")) return null;
-  const [did, collection, rkey] = uri.slice("at://".length).split("/");
-  if (!did || !collection || !rkey) return null;
+  const [did, collection, rkey, extra] = uri.slice("at://".length).split("/");
+  if (!did || !collection || !rkey || extra !== undefined) return null;
   return { did, collection, rkey };
 }
 
@@ -36,15 +38,34 @@ export function formatAtUri({ did, collection, rkey }: AtUriParts): string {
   return `at://${did}/${collection}/${rkey}`;
 }
 
+export function ownedRecordKey(uri: string | null, did: string, collection: string): string | null {
+  const parts = uri && parseAtUri(uri);
+  return parts && parts.did === did && parts.collection === collection ? parts.rkey : null;
+}
+
 /** Upsert a record at a stable URI using the repository owner's session. */
 export async function pdsPut(
   session: Pick<OAuthSession, "did" | "fetchHandler">,
   uri: string,
-  record: Record<string, unknown>
+  record: Record<string, unknown>,
+  existingCid?: string | null,
 ): Promise<{ uri: string; cid: string }> {
   const parsed = parseAtUri(uri);
   if (!parsed) throw new Error(`putRecord: not an at:// URI: ${uri}`);
-  const { collection, rkey } = parsed;
+  const { did, collection, rkey } = parsed;
+  if (did !== session.did) throw new Error("The session does not own this record");
+  // Prior releases used custom keys. Allow an in-place edit only when the
+  // caller has the CID of the existing record, so this cannot create new ones.
+  const legacyCid = !isValidTid(rkey) ? existingCid ?? undefined : undefined;
+  const value = validateRepoRecord(collection, rkey, record, legacyCid);
+  let swapRecord: string | undefined;
+  if (legacyCid) {
+    const params = new URLSearchParams({ repo: did, collection, rkey });
+    const existing = await session.fetchHandler(`/xrpc/com.atproto.repo.getRecord?${params}`);
+    const current = existing.ok ? await existing.json() as { uri?: string; cid?: string } : null;
+    if (current?.uri !== uri || !current.cid) throw new Error(`Legacy record is unavailable at ${uri}`);
+    swapRecord = current.cid;
+  }
   const res = await session.fetchHandler("/xrpc/com.atproto.repo.putRecord", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,7 +73,8 @@ export async function pdsPut(
       repo: session.did,
       collection,
       rkey,
-      record: { $type: collection, ...record },
+      record: value,
+      ...(swapRecord ? { swapRecord } : {}),
     }),
   });
   if (!res.ok) {
@@ -108,14 +130,24 @@ export function coerceToAtUri(input: string): string | null {
 export async function getRecord<T = Record<string, unknown>>(
   uri: string
 ): Promise<RepoRecord<T> | null> {
+  const result = await readRepoRecord<T>(uri);
+  return result.state === "found" ? result.record : null;
+}
+
+type RepoRead<T> =
+  | { state: "found"; record: RepoRecord<T>; pds: string }
+  | { state: "missing" | "unreachable" };
+
+/** Distinguish a removed record from a temporary outage before replacing a local snapshot. */
+export async function readRepoRecord<T = Record<string, unknown>>(uri: string): Promise<RepoRead<T>> {
   const parts = parseAtUri(uri);
-  if (!parts) return null;
+  if (!parts) return { state: "missing" };
 
   const did = await ensureDid(parts.did);
-  if (!did) return null;
+  if (!did) return { state: "unreachable" };
 
   const pds = await resolvePdsEndpoint(did);
-  if (!pds) return null;
+  if (!pds) return { state: "unreachable" };
 
   const params = new URLSearchParams({
     repo: did,
@@ -125,15 +157,21 @@ export async function getRecord<T = Record<string, unknown>>(
 
   try {
     const res = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?${params}`, {
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(4_000), redirect: "error",
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const { error } = await res.json().catch(() => ({})) as { error?: string };
+      const missing = ["RecordNotFound", "RepoNotFound", "RepoDeactivated", "RepoTakendown", "RepoSuspended"];
+      return { state: error && missing.includes(error) ? "missing" : "unreachable" };
+    }
     const body = (await res.json()) as { uri?: string; cid?: string; value?: T };
-    if (!body.uri || !body.cid || !body.value) return null;
-    return { uri: body.uri, cid: body.cid, value: body.value };
+    if (body.uri !== formatAtUri({ ...parts, did }) || !body.cid || !body.value || typeof body.value !== "object" || Array.isArray(body.value)) {
+      return { state: "unreachable" };
+    }
+    return { state: "found", record: { uri: body.uri, cid: body.cid, value: body.value }, pds };
   } catch (err) {
     console.warn("[atproto-repo] getRecord failed for", uri, err);
-    return null;
+    return { state: "unreachable" };
   }
 }
 

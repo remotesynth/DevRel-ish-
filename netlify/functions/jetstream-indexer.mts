@@ -1,5 +1,9 @@
 import { createClient, type Client } from "@libsql/client";
+import { randomUUID } from "node:crypto";
 import { classifyEvent } from "../../src/lib/topical";
+import { adoptedEventValues, readCalendarEvent } from "../../src/lib/adopted-event";
+import { resolveHandleFromDid, resolvePdsEndpoint } from "../../src/lib/atproto-identity";
+import { parseAtUri, readRepoRecord } from "../../src/lib/atproto-repo";
 
 // Runs via Netlify Scheduled Functions.
 //
@@ -18,18 +22,20 @@ export const config = {
 };
 
 const JETSTREAM_URL = "wss://jetstream2.us-east.bsky.network/subscribe";
-const WANTED_COLLECTIONS = [
-  "community.lexicon.calendar.event",
-  "community.lexicon.calendar.rsvp",
-  "tech.devrelish.group",
-  "tech.devrelish.event.meta",
-  "tech.devrelish.membership",
-];
+const CALENDAR = "community.lexicon.calendar.event";
+const INDEX_TABLES: Record<string, string> = {
+  [CALENDAR]: "AtEvents",
+  "community.lexicon.calendar.rsvp": "AtRsvps",
+  "tech.devrelish.group": "AtGroups",
+  "tech.devrelish.event.meta": "AtEventMeta",
+  "tech.devrelish.membership": "AtMemberships",
+};
+const WANTED_COLLECTIONS = Object.keys(INDEX_TABLES);
 
 // Netlify caps scheduled functions at 30s. At 45s this function was being
 // killed mid-run, losing the cursor write and re-replaying the same window
-// forever. 20s leaves headroom for the backfill and DB writes that follow.
-const MAX_COLLECT_MS = 20_000;
+// forever. Leave time for the cursor write and adopted source checks.
+const MAX_COLLECT_MS = 12_000;
 
 // Belt and braces: stop reading if the stream floods, so one bad window can't
 // blow the time budget even if the timeout logic misbehaves.
@@ -64,6 +70,7 @@ interface OtherEvent {
   did: string;
   time_us: number;
   kind: "identity" | "account";
+  account?: { active: boolean; status?: string };
 }
 
 type JetstreamEvent = CommitEvent | OtherEvent;
@@ -80,7 +87,7 @@ function nowIso(): string {
 
 // ── Index / delete per collection ─────────────────────────────────────────────
 
-async function indexRecord(
+export async function indexRecord(
   db: Client,
   uri: string,
   cid: string,
@@ -91,30 +98,23 @@ async function indexRecord(
 ): Promise<boolean> {
   if (!WANTED_COLLECTIONS.includes(collection)) return false;
 
-  if (collection === "community.lexicon.calendar.event") {
-    // A group here may have claimed this event, which settles relevance
-    // regardless of what the title says.
-    const claimed = await db.execute({
-      sql: `SELECT 1 FROM "AtEventMeta" WHERE eventUri = ? LIMIT 1`,
+  if (collection === CALENDAR) {
+    const event = readCalendarEvent(record);
+    if (!event || !event.start) {
+      await deleteRecord(db, uri, collection, indexedAt);
+      return false;
+    }
+    const adopted = await db.execute({
+      sql: `SELECT 1 FROM "Meetups" WHERE adopted = 1 AND atEventUri = ? LIMIT 1`,
       args: [uri],
     });
-    const verdict = classifyEvent(
-      record.name != null ? String(record.name) : null,
-      record.description != null ? String(record.description) : null,
-      claimed.rows.length > 0
-    );
-
-    // Don't store what we'll never show. Measured on real data, an indexed
-    // event averages 3.2 KB and 84% of that is the description — so keeping
-    // the whole network's calendar would cost ~326 MB per 100k events, past
-    // Turso's free tier, almost entirely for rows behind a filter.
-    //
-    // Direct links to a filtered event still resolve: /events/[did]/[rkey]
-    // falls back to reading the record live from its own PDS when there's no
-    // indexed row. The filter decides what we advertise, not what exists.
-    if (!verdict.topical) return false;
-
-    await db.execute({
+    const verdict = classifyEvent(event.title, event.description, adopted.rows.length > 0);
+    if (!verdict.topical) {
+      // Direct links still resolve through the source PDS. Only discovery is filtered.
+      await db.execute({ sql: 'DELETE FROM "AtEvents" WHERE uri = ?', args: [uri] });
+      return false;
+    }
+    const write = {
       sql: `INSERT INTO "AtEvents" (uri, cid, did, name, startsAt, endsAt, description, locationJson, urisJson, mode, status, topical, topicalScore, topicalTerms, createdAt, indexedAt)
             VALUES (:uri, :cid, :did, :name, :startsAt, :endsAt, :description, :locationJson, :urisJson, :mode, :status, :topical, :topicalScore, :topicalTerms, :createdAt, :indexedAt)
             ON CONFLICT (uri) DO UPDATE SET
@@ -127,21 +127,45 @@ async function indexRecord(
               indexedAt = excluded.indexedAt`,
       args: {
         uri, cid, did,
-        name: String(record.name ?? ""),
-        startsAt: String(record.startsAt ?? ""),
-        endsAt: record.endsAt != null ? String(record.endsAt) : null,
-        description: record.description != null ? String(record.description) : null,
-        locationJson: record.locations != null ? JSON.stringify(record.locations) : null,
-        urisJson: record.uris != null ? JSON.stringify(record.uris) : null,
-        mode: record.mode != null ? String(record.mode) : null,
-        status: record.status != null ? String(record.status) : null,
+        name: event.title,
+        startsAt: event.start,
+        endsAt: event.end,
+        description: event.description,
+        locationJson: event.locations.length ? JSON.stringify(event.locations) : null,
+        urisJson: event.uris.length ? JSON.stringify(event.uris) : null,
+        mode: event.mode,
+        status: event.status,
         topical: verdict.topical ? 1 : 0,
         topicalScore: verdict.score,
         topicalTerms: verdict.terms.length ? verdict.terms.join(", ") : null,
-        createdAt: String(record.createdAt ?? indexedAt),
+        createdAt: event.createdAt ?? indexedAt,
         indexedAt,
       },
-    });
+    };
+    const snapshot = adopted.rows.length ? adoptedEventValues(event) : null;
+    if (snapshot) {
+      const { date, ...fields } = snapshot;
+      const claim = {
+        sql: `INSERT INTO "PublicationOutbox" (id, kind, groupId, meetupId, revision, attempts, nextAttemptAt, createdAt, updatedAt)
+              SELECT 'claim-adopted:' || m.id, 'claim-adopted', m.groupId, m.id, ?, 0, ?, ?, ?
+              FROM "Meetups" m JOIN "Groups" g ON g.id = m.groupId
+              WHERE m.adopted = 1 AND m.atEventUri = ? AND (m.atEventCid IS NOT ? OR m.status = 'unavailable')
+              AND g.publisherDid IS NOT NULL AND ? <> 'unavailable'
+              ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, attempts = 0, lastError = NULL,
+                nextAttemptAt = excluded.nextAttemptAt, updatedAt = excluded.updatedAt`,
+        args: [randomUUID(), indexedAt, indexedAt, indexedAt, uri, cid, snapshot.status],
+      };
+      await db.batch([write, claim, {
+        sql: `UPDATE "Meetups" SET title = :title, description = :description, date = :date,
+              time = :time, endTime = :endTime, mode = :mode, venue = :venue, address = :address,
+              city = :city, country = :country, status = :status, atEventCid = :cid,
+              atSourceEndsAt = :atSourceEndsAt, atSourceUrl = :atSourceUrl, atSourceCheckedAt = :indexedAt
+              WHERE adopted = 1 AND atEventUri = :uri`,
+        args: { ...fields, date: date.toISOString(), cid, indexedAt, uri },
+      }], "write");
+    } else {
+      await db.execute(write);
+    }
     return true;
   }
 
@@ -242,24 +266,21 @@ async function indexRecord(
   return false;
 }
 
-async function deleteRecord(
-  db: Client,
-  uri: string,
-  collection: string
-): Promise<void> {
-  const tableMap: Record<string, string> = {
-    "community.lexicon.calendar.event": "AtEvents",
-    "community.lexicon.calendar.rsvp": "AtRsvps",
-    "tech.devrelish.group": "AtGroups",
-    "tech.devrelish.event.meta": "AtEventMeta",
-    "tech.devrelish.membership": "AtMemberships",
-  };
-  const table = tableMap[collection];
+export async function deleteRecord(db: Client, uri: string, collection: string, indexedAt: string): Promise<void> {
+  const table = INDEX_TABLES[collection];
   if (!table) return;
-  await db.execute({
+  const removal = {
     sql: `DELETE FROM "${table}" WHERE uri = ?`,
     args: [uri],
-  });
+  };
+  if (collection === CALENDAR) {
+    await db.batch([removal, {
+      sql: `UPDATE "Meetups" SET status = 'unavailable', atSourceCheckedAt = ? WHERE adopted = 1 AND atEventUri = ?`,
+      args: [indexedAt, uri],
+    }], "write");
+  } else {
+    await db.execute(removal);
+  }
 }
 
 // ── Repo back-catalogue ───────────────────────────────────────────────────────
@@ -272,28 +293,9 @@ async function deleteRecord(
 // This compounds: every new organizer the firehose reveals brings their back
 // catalogue with them.
 
-async function resolvePds(did: string): Promise<string | null> {
-  const url = did.startsWith("did:plc:")
-    ? `https://plc.directory/${did}`
-    : did.startsWith("did:web:")
-      ? `https://${did.slice("did:web:".length).replaceAll(":", "/")}/.well-known/did.json`
-      : null;
-  if (!url) return null;
-
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
-    if (!res.ok) return null;
-    const doc = (await res.json()) as { service?: Array<{ id?: string; serviceEndpoint?: string }> };
-    const pds = doc.service?.find((sv) => String(sv.id).endsWith("#atproto_pds"))?.serviceEndpoint;
-    return typeof pds === "string" ? pds.replace(/\/$/, "") : null;
-  } catch {
-    return null;
-  }
-}
-
-async function backfillRepo(db: Client, did: string, collection: string, indexedAt: string): Promise<number> {
-  const pds = await resolvePds(did);
-  if (!pds) return 0;
+async function backfillRepo(db: Client, did: string, collection: string, indexedAt: string): Promise<number | null> {
+  const pds = await resolvePdsEndpoint(did);
+  if (!pds) return null;
 
   let cursor: string | undefined;
   let n = 0;
@@ -306,9 +308,9 @@ async function backfillRepo(db: Client, did: string, collection: string, indexed
       if (cursor) qs.set("cursor", cursor);
 
       const res = await fetch(`${pds}/xrpc/com.atproto.repo.listRecords?${qs}`, {
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(2_500), redirect: "error",
       });
-      if (!res.ok) break;
+      if (!res.ok) return null;
 
       const body = (await res.json()) as {
         records?: Array<{ uri: string; cid: string; value: Record<string, unknown> }>;
@@ -322,6 +324,7 @@ async function backfillRepo(db: Client, did: string, collection: string, indexed
           if (await indexRecord(db, rec.uri, rec.cid, did, collection, rec.value, indexedAt)) n++;
         } catch (err) {
           console.warn("[jetstream-indexer] backfill index failed", rec.uri, err);
+          return null;
         }
       }
       if (!body.cursor || batch.length === 0) break;
@@ -329,9 +332,63 @@ async function backfillRepo(db: Client, did: string, collection: string, indexed
     }
   } catch (err) {
     console.warn("[jetstream-indexer] backfill failed for", did, err);
+    return null;
   }
 
   return n;
+}
+
+export async function updateAccountAvailability(db: Client, did: string, active: boolean, indexedAt: string) {
+  if (active) {
+    const prefix = `at://${did}/`;
+    await db.batch([
+      { sql: 'DELETE FROM "AtInactiveRepos" WHERE did = ?', args: [did] },
+      {
+        sql: `UPDATE "Meetups" SET atSourceCheckedAt = NULL
+              WHERE adopted = 1 AND status = 'unavailable' AND substr(atEventUri, 1, ?) = ?`,
+        args: [prefix.length, prefix],
+      },
+    ], "write");
+    return;
+  }
+  const prefix = `at://${did}/`;
+  await db.batch([
+    { sql: 'INSERT OR IGNORE INTO "AtInactiveRepos" (did) VALUES (?)', args: [did] },
+    ...Object.values(INDEX_TABLES).map((table) => ({
+      sql: `DELETE FROM "${table}" WHERE did = ?`, args: [did],
+    })),
+    { sql: 'DELETE FROM "BackfilledRepos" WHERE did = ?', args: [did] },
+    {
+      sql: `UPDATE "Meetups" SET status = 'unavailable', atSourceCheckedAt = ?
+            WHERE adopted = 1 AND substr(atEventUri, 1, ?) = ?`,
+      args: [indexedAt, prefix.length, prefix],
+    },
+  ], "write");
+}
+
+async function refreshAdoptedEvents(db: Client, inactive: Set<string>, indexedAt: string) {
+  const stale = new Date(Date.parse(indexedAt) - 6 * 60 * 60 * 1_000).toISOString();
+  const recent = new Date(Date.parse(indexedAt) - 7 * 24 * 60 * 60 * 1_000).toISOString();
+  const result = await db.execute({
+    sql: `SELECT atEventUri AS uri FROM "Meetups" WHERE adopted = 1 AND atEventUri IS NOT NULL
+          AND (atSourceCheckedAt IS NULL OR (atSourceCheckedAt < ? AND date >= ?))
+          ORDER BY atSourceCheckedAt LIMIT 8`,
+    args: [stale, recent],
+  });
+  await Promise.all(result.rows.map(async ({ uri }) => {
+    if (typeof uri !== "string") return;
+    const parts = parseAtUri(uri);
+    if (!parts || parts.collection !== CALENDAR || inactive.has(parts.did)) {
+      await deleteRecord(db, uri, CALENDAR, indexedAt);
+      return;
+    }
+    const source = await readRepoRecord(uri);
+    if (source.state === "found") {
+      await indexRecord(db, uri, source.record.cid, parts.did, CALENDAR, source.record.value, indexedAt);
+    } else if (source.state === "missing") {
+      await deleteRecord(db, uri, CALENDAR, indexedAt);
+    }
+  }));
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────────
@@ -401,15 +458,16 @@ export default async function handler(): Promise<void> {
       } catch {
         return;
       }
+      if (!msg || typeof msg.did !== "string" || typeof msg.kind !== "string") return;
       events.push(msg);
+      if (typeof msg.time_us === "number" && Number.isSafeInteger(msg.time_us)) latestCursor = String(msg.time_us);
       if (events.length >= MAX_EVENTS_PER_RUN) {
         console.warn(`[jetstream-indexer] Hit ${MAX_EVENTS_PER_RUN}-event cap, closing early`);
         clearTimeout(deadline);
         ws.close();
         return;
       }
-      if (msg.time_us) {
-        latestCursor = String(msg.time_us);
+      if (typeof msg.time_us === "number") {
         // Caught up: latest event is within 10 s of now
         if (msg.time_us / 1_000 > Date.now() - 10_000) {
           clearTimeout(deadline);
@@ -442,9 +500,38 @@ export default async function handler(): Promise<void> {
   // DIDs seen publishing calendar events this sweep — candidates for a
   // back-catalogue read once the live pass is done.
   const eventAuthors = new Set<string>();
+  const [inactiveRows, trackedRows, adoptedRows, users] = await Promise.all([
+    db.execute('SELECT did FROM "AtInactiveRepos"'),
+    db.execute(Object.values(INDEX_TABLES).map((table) => `SELECT did FROM "${table}"`).join(" UNION ")),
+    db.execute('SELECT atEventUri FROM "Meetups" WHERE adopted = 1'),
+    db.execute('SELECT did FROM "AppUser"'),
+  ]);
+  const inactive = new Set(inactiveRows.rows.map(({ did }) => String(did)));
+  const tracked = new Set([...inactive, ...trackedRows.rows.map(({ did }) => String(did))]);
+  const knownUsers = new Set(users.rows.map(({ did }) => String(did)));
+  const identityChanges = new Set<string>();
+  for (const { atEventUri } of adoptedRows.rows) {
+    const did = typeof atEventUri === "string" && parseAtUri(atEventUri)?.did;
+    if (did) tracked.add(did);
+  }
+  for (const msg of events) {
+    if (msg.kind === "identity" && knownUsers.has(msg.did)) identityChanges.add(msg.did);
+    if (msg.kind === "commit") tracked.add(msg.did);
+  }
 
   for (const msg of events) {
-    if (msg.kind !== "commit") continue;
+    if (msg.kind === "account" && tracked.has(msg.did) && typeof msg.account?.active === "boolean") {
+      await updateAccountAvailability(db, msg.did, msg.account.active, indexedAt);
+      if (msg.account.active) {
+        inactive.delete(msg.did);
+        eventAuthors.add(msg.did);
+      } else {
+        inactive.add(msg.did);
+        eventAuthors.delete(msg.did);
+      }
+      continue;
+    }
+    if (msg.kind !== "commit" || inactive.has(msg.did) || !msg.commit) continue;
     const { did, commit } = msg as CommitEvent;
     const { operation, collection, rkey, record, cid } = commit;
     const uri = atUri(did, collection, rkey);
@@ -459,15 +546,32 @@ export default async function handler(): Promise<void> {
         else if (collection === "community.lexicon.calendar.event") offTopic++;
         else skipped++;
       } else if (operation === "delete") {
-        await deleteRecord(db, uri, collection);
+        await deleteRecord(db, uri, collection, indexedAt);
         deleted++;
       }
     } catch (err) {
       console.error(`[jetstream-indexer] Failed on ${uri}:`, err);
+      throw err; // Retry from the prior cursor instead of silently losing a change.
     }
   }
 
-  // Phase 3: back-catalogue. Read the full calendar collection of authors we
+  if (latestCursor) {
+    await db.execute({
+      sql: `INSERT INTO "JetstreamCursor" (id, cursor, updatedAt) VALUES (?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor, updatedAt = excluded.updatedAt`,
+      args: ["default", latestCursor, nowIso()],
+    });
+  }
+
+  await Promise.all([
+    refreshAdoptedEvents(db, inactive, indexedAt),
+    ...Array.from(identityChanges).slice(0, 8).map(async (did) => {
+      const handle = await resolveHandleFromDid(did);
+      if (handle !== did) await db.execute({ sql: 'UPDATE "AppUser" SET handle = ? WHERE did = ?', args: [handle, did] });
+    }),
+  ]);
+
+  // Back-catalogue. Read the calendar collection of authors we
   // haven't seen before, so their existing events show up rather than only
   // whatever they post from now on.
   let backfilled = 0;
@@ -481,26 +585,18 @@ export default async function handler(): Promise<void> {
     if (fresh.length >= MAX_BACKFILL_REPOS) break;
   }
 
-  for (const did of fresh) {
-    const n = await backfillRepo(db, did, "community.lexicon.calendar.event", indexedAt);
+  await Promise.all(fresh.map(async (did) => {
+    const n = await backfillRepo(db, did, CALENDAR, indexedAt);
+    if (n === null) return;
     backfilled += n;
     await db.execute({
       sql: `INSERT INTO "BackfilledRepos" (did, records, backfilledAt) VALUES (?, ?, ?)
             ON CONFLICT (did) DO UPDATE SET records = excluded.records, backfilledAt = excluded.backfilledAt`,
       args: [did, n, indexedAt],
     });
-  }
+  }));
   if (fresh.length) {
     console.log(`[jetstream-indexer] Backfilled ${backfilled} records from ${fresh.length} new repo(s)`);
-  }
-
-  // Phase 4: persist cursor
-  if (latestCursor) {
-    await db.execute({
-      sql: `INSERT INTO "JetstreamCursor" (id, cursor, updatedAt) VALUES (?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor, updatedAt = excluded.updatedAt`,
-      args: ["default", latestCursor, nowIso()],
-    });
   }
 
   console.log(

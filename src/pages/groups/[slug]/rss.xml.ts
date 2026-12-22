@@ -1,3 +1,4 @@
+import { publicGathering } from "../../../lib/gathering-visibility";
 import type { APIRoute } from "astro";
 import { db, Groups, Meetups, eq, and, gte, asc } from "astro:db";
 import { stripMarkdown } from "../../../lib/markdown";
@@ -17,7 +18,7 @@ export const GET: APIRoute = async ({ params, url }) => {
   const meetups = await db
     .select()
     .from(Meetups)
-    .where(and(eq(Meetups.groupId, group.id), gte(Meetups.date, today)))
+    .where(and(publicGathering, eq(Meetups.groupId, group.id), gte(Meetups.date, today)))
     .orderBy(asc(Meetups.date))
     .limit(20);
 

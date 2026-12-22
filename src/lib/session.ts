@@ -61,7 +61,8 @@ export async function promoteToAdmin(did: string): Promise<void> {
 export async function upsertUser(opts: {
   did: string;
   handle: string;
-  displayName?: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
 }): Promise<void> {
   const isAdmin = isAdminDid(opts.did);
   await db
@@ -70,6 +71,7 @@ export async function upsertUser(opts: {
       did: opts.did,
       handle: opts.handle,
       displayName: opts.displayName,
+      avatarUrl: opts.avatarUrl,
       role: isAdmin ? "admin" : "user",
     })
     .onConflictDoUpdate({
@@ -77,6 +79,7 @@ export async function upsertUser(opts: {
       set: {
         handle: opts.handle,
         displayName: opts.displayName,
+        avatarUrl: opts.avatarUrl,
         // Only promote, never auto-demote — removing the env var doesn't strip
         // admin from an account that was already manually promoted.
         ...(isAdmin ? { role: "admin" } : {}),

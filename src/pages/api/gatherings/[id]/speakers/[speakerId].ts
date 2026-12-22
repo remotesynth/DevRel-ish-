@@ -36,12 +36,16 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
   const b = body as Record<string, unknown>;
   const speakerName = String(b.speakerName ?? "").trim();
   if (!speakerName) return json({ error: "Speaker name is required." }, 400);
+  const imageUrl = b.speakerImageUrl ? String(b.speakerImageUrl).trim() || null : null;
+  const imageAlt = typeof b.speakerImageAlt === "string" ? b.speakerImageAlt.trim() : "";
+  if (imageAlt.length > 300) return json({ error: "Photo description must be 300 characters or fewer." }, 400);
 
   const updates = {
     speakerName,
     speakerJobTitle: b.speakerJobTitle ? String(b.speakerJobTitle).trim() || null : null,
     speakerCompany: b.speakerCompany ? String(b.speakerCompany).trim() || null : null,
-    speakerImageUrl: b.speakerImageUrl ? String(b.speakerImageUrl).trim() || null : null,
+    speakerImageUrl: imageUrl,
+    speakerImageAlt: imageUrl ? (b.speakerImageAlt === undefined && imageUrl === speaker.speakerImageUrl ? speaker.speakerImageAlt : imageAlt || null) : null,
     speakerBio: b.speakerBio ? String(b.speakerBio).trim() || null : null,
   };
 

@@ -6,6 +6,7 @@ interface Speaker {
   speakerJobTitle: string | null;
   speakerCompany: string | null;
   speakerImageUrl: string | null;
+  speakerImageAlt: string | null;
   speakerBio: string | null;
   sortOrder: number;
 }
@@ -31,6 +32,7 @@ type SpeakerForm = {
   speakerCompany: string;
   speakerBio: string;
   speakerImageUrl: string;
+  speakerImageAlt: string;
 };
 
 type SessionForm = {
@@ -46,6 +48,7 @@ const emptySpeakerForm: SpeakerForm = {
   speakerCompany: "",
   speakerBio: "",
   speakerImageUrl: "",
+  speakerImageAlt: "",
 };
 
 const emptySessionForm: SessionForm = {
@@ -106,6 +109,7 @@ export default function SpeakersManager({ gatheringId, initialSpeakers, initialS
       speakerCompany: s.speakerCompany ?? "",
       speakerBio: s.speakerBio ?? "",
       speakerImageUrl: s.speakerImageUrl ?? "",
+      speakerImageAlt: s.speakerImageAlt ?? "",
     });
     setImagePreview(s.speakerImageUrl ?? "");
     setSpeakerError("");
@@ -310,7 +314,7 @@ export default function SpeakersManager({ gatheringId, initialSpeakers, initialS
               <div key={s.id} className={`sm-speaker-card${editingSpeakerId === s.id ? " is-editing" : ""}`}>
                 <div className="sm-card-body">
                   {s.speakerImageUrl ? (
-                    <img src={s.speakerImageUrl} alt={s.speakerName} className="sm-avatar" width={48} height={48} />
+                    <img src={s.speakerImageUrl} alt={s.speakerImageAlt ?? ""} className="sm-avatar" width={48} height={48} />
                   ) : (
                     <div className="sm-avatar-placeholder" aria-hidden="true">{s.speakerName.charAt(0).toUpperCase()}</div>
                   )}
@@ -364,21 +368,28 @@ export default function SpeakersManager({ gatheringId, initialSpeakers, initialS
                 <input id="speakerCompany" type="text" value={speakerForm.speakerCompany} onChange={updateSpeaker("speakerCompany")} placeholder="Ridgeline Labs" maxLength={100} />
               </div>
               <div className="form-group">
-                <label>Photo</label>
+                <label htmlFor="speakerImage">Photo</label>
                 <div className="sm-image-area">
-                  {imagePreview && <img src={imagePreview} alt="Preview" className="sm-image-preview" width={72} height={72} />}
+                  {imagePreview && <img src={imagePreview} alt={speakerForm.speakerImageAlt} className="sm-image-preview" width={72} height={72} />}
                   <div className="sm-image-controls">
+                    <input id="speakerImage" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} disabled={uploadingImage} ref={fileInputRef} className="sm-file-hidden" />
                     <label htmlFor="speakerImage" className="btn btn-ghost btn-sm sm-upload-label">
                       {uploadingImage ? "Uploading…" : imagePreview ? "Change photo" : "Upload photo"}
                     </label>
-                    <input id="speakerImage" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} disabled={uploadingImage} ref={fileInputRef} className="sm-file-hidden" />
                     {imagePreview && !uploadingImage && (
-                      <button type="button" className="sm-btn-remove-image" onClick={() => { setImagePreview(""); setSpeakerForm((f) => ({ ...f, speakerImageUrl: "" })); if (fileInputRef.current) fileInputRef.current.value = ""; }}>Remove</button>
+                      <button type="button" className="sm-btn-remove-image" onClick={() => { setImagePreview(""); setSpeakerForm((f) => ({ ...f, speakerImageUrl: "", speakerImageAlt: "" })); if (fileInputRef.current) fileInputRef.current.value = ""; }}>Remove</button>
                     )}
                     <span className="form-hint">JPEG, PNG, or WebP · max 5MB · cropped to 400×400</span>
                   </div>
                 </div>
               </div>
+              {imagePreview && (
+                <div className="form-group">
+                  <label htmlFor="speakerImageAlt">Photo description</label>
+                  <input id="speakerImageAlt" type="text" value={speakerForm.speakerImageAlt} onChange={updateSpeaker("speakerImageAlt")} maxLength={300} aria-describedby="speakerImageAltHelp" />
+                  <span className="form-hint" id="speakerImageAltHelp">Describe details the photo adds. Leave blank if the speaker’s name gives all the needed information.</span>
+                </div>
+              )}
               <div className="form-group">
                 <label htmlFor="speakerBio">Bio</label>
                 <textarea id="speakerBio" value={speakerForm.speakerBio} onChange={updateSpeaker("speakerBio")} placeholder="A short bio…" rows={3} maxLength={500} />

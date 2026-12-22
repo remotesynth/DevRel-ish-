@@ -3,13 +3,15 @@ import { db, Groups, Meetups, PublicationOutbox, and, eq, isNull } from "astro:d
 import { pdsDelete, getPdsSession, pdsPut } from "./atproto-pds";
 import { getGroupPublisher } from "./group-publisher";
 import { EVENT_META_NSID } from "./atproto-records";
+import { ownedRecordKey } from "./atproto-repo";
+import { reserveRepoRecordKey } from "./repo-record-keys";
 import { reconcileGatheringPublication } from "./gatherings";
 import { reconcileGroupPublication } from "./group-publication";
 
 const MAX_ATTEMPTS_PER_RUN = 12;
 
 type JobKind = "group" | "gathering" | "claim-adopted" | "delete-gathering";
-type DeletePayload = { publisherDid: string; eventUri: string; metaUri?: string | null };
+type DeletePayload = { publisherDid: string; eventUri?: string | null; metaUri?: string | null };
 
 function jobId(kind: JobKind, subjectId: string): string {
   return `${kind}:${subjectId}`;
@@ -64,18 +66,17 @@ export function enqueueAdoptedGatheringClaim(groupId: string, meetupId: string):
 
 export async function enqueueGatheringDeletion(
   groupId: string,
-  meetup: { id: string; atEventUri: string | null; atMetaUri: string | null },
+  meetup: { id: string; adopted: boolean; atEventUri: string | null; atMetaUri: string | null },
   publisherDid: string | null
 ): Promise<string | null> {
   await db.delete(PublicationOutbox).where(eq(PublicationOutbox.id, jobId("gathering", meetup.id)));
   await db.delete(PublicationOutbox).where(eq(PublicationOutbox.id, jobId("claim-adopted", meetup.id)));
-  if (!publisherDid || !meetup.atEventUri || meetup.atEventUri.split("/")[2] !== publisherDid) return null;
+  if (!publisherDid) return null;
+  const eventUri = !meetup.adopted && meetup.atEventUri?.split("/")[2] === publisherDid ? meetup.atEventUri : null;
+  const metaUri = meetup.atMetaUri?.split("/")[2] === publisherDid ? meetup.atMetaUri : null;
+  if (!eventUri && !metaUri) return null;
   return enqueue("delete-gathering", groupId, meetup.id, JSON.stringify({
-    publisherDid,
-    eventUri: meetup.atEventUri,
-    // A pre-migration meta record may be owned by an organizer's personal
-    // account. Never ask the group account to delete somebody else's record.
-    metaUri: meetup.atMetaUri?.split("/")[2] === publisherDid ? meetup.atMetaUri : null,
+    publisherDid, eventUri, metaUri,
   } satisfies DeletePayload));
 }
 
@@ -105,19 +106,24 @@ async function reconcileJob(job: typeof PublicationOutbox.$inferSelect): Promise
     if (!job.meetupId) return;
     const [meetup] = await db.select().from(Meetups).where(eq(Meetups.id, job.meetupId));
     const [group] = await db.select().from(Groups).where(eq(Groups.id, job.groupId));
-    if (!meetup || !group || !meetup.adopted) return;
+    if (!meetup || !group || !meetup.adopted || meetup.status === "unavailable") return;
     if (!group.publisherDid) throw new Error("The group publisher account is not connected");
     if (!group.atUri || !group.atCid) throw new Error("The group record has not been published yet");
     if (!meetup.atEventUri || !meetup.atEventCid) throw new Error("The adopted event has no ATProto strong reference");
     const session = await getGroupPublisher(group);
+    const existingKey = ownedRecordKey(meetup.atMetaUri, session.did, EVENT_META_NSID);
+    const key = existingKey ?? (await reserveRepoRecordKey(session.did, EVENT_META_NSID, meetup.id)).rkey;
     const result = await pdsPut(
       session,
-      `at://${group.publisherDid}/${EVENT_META_NSID}/gathering-${meetup.id}`,
+      `at://${session.did}/${EVENT_META_NSID}/${key}`,
       {
         event: { uri: meetup.atEventUri, cid: meetup.atEventCid },
         group: { uri: group.atUri, cid: group.atCid },
+        ...(meetup.capacity != null ? { capacity: meetup.capacity } : {}),
+        ...(meetup.eventContext ? { eventContext: meetup.eventContext } : {}),
         createdAt: meetup.createdAt.toISOString(),
-      }
+      },
+      existingKey ? meetup.atMetaCid : null,
     );
     await db.update(Meetups).set({ atMetaUri: result.uri, atMetaCid: result.cid }).where(eq(Meetups.id, meetup.id));
     return;
@@ -131,7 +137,7 @@ async function reconcileJob(job: typeof PublicationOutbox.$inferSelect): Promise
     : await getPdsSession(payload.publisherDid);
   if (!session) throw new Error("The group publisher account needs to reauthorize");
   if (payload.metaUri) await pdsDelete(session, payload.metaUri);
-  await pdsDelete(session, payload.eventUri);
+  if (payload.eventUri) await pdsDelete(session, payload.eventUri);
 }
 
 export interface PublicationReconcileResult {

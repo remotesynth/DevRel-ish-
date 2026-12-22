@@ -1,21 +1,19 @@
 import type { APIRoute } from "astro";
 import { db, Meetups, Groups, eq } from "astro:db";
-import { createHash } from "node:crypto";
 import { generateId } from "../../../lib/utils";
-import { getPdsSession, pdsCreate } from "../../../lib/atproto-pds";
-import { RSVP_NSID, RsvpStatus } from "../../../lib/atproto-records";
 import { networkGoingCount } from "../../../lib/rsvp-capacity";
 import { reserveLocalRsvp } from "../../../lib/rsvp-reservation";
+import { canViewGathering } from "../../../lib/gathering-visibility";
 
 export const prerender = false;
 
-export const POST: APIRoute = async ({ params, request, locals }) => {
+export const POST: APIRoute = async ({ params, request }) => {
   const { gatheringId } = params;
 
   if (!gatheringId) return json({ error: "Missing gathering ID." }, 400);
 
   const [meetup] = await db.select().from(Meetups).where(eq(Meetups.id, gatheringId));
-  if (!meetup) return json({ error: "Gathering not found." }, 404);
+  if (!meetup || !await canViewGathering(meetup)) return json({ error: "Gathering not found." }, 404);
 
   if (meetup.status === "canceled") {
     return json({ error: "This gathering has been cancelled." }, 400);
@@ -28,7 +26,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
 
   if (meetup.lumaUrl) return json({ error: "Registration is on Luma.", url: meetup.lumaUrl }, 409);
 
-  if (meetup.date < new Date()) {
+  if (Date.parse(meetup.atSourceEndsAt ?? meetup.date.toISOString()) <= Date.now()) {
     return json({ error: "This gathering has already passed." }, 400);
   }
 
@@ -62,23 +60,6 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   });
   if (reservation === "duplicate") return json({ error: "Already registered.", code: "duplicate" }, 409);
   if (reservation === "full") return json({ error: "This gathering is full.", code: "full" }, 409);
-
-  // If the user is logged in and the event has an AT URI, also write an ATProto RSVP
-  // to their PDS so it appears in the ATProto network (Smoke Signal interop, etc.)
-  if (locals.user && meetup.atEventUri && meetup.atEventCid) {
-    const session = await getPdsSession(locals.user.did);
-    if (session) {
-      const rsvpRkey = createHash("sha256")
-        .update(meetup.atEventUri!)
-        .digest("hex")
-        .slice(0, 13);
-      pdsCreate(session, RSVP_NSID, {
-        subject: { uri: meetup.atEventUri, cid: meetup.atEventCid },
-        status: RsvpStatus.going,
-        createdAt: new Date().toISOString(),
-      }, rsvpRkey).catch(err => console.warn("[rsvp] ATProto RSVP failed (non-fatal):", err));
-    }
-  }
 
   return json({ ok: true }, 201);
 };

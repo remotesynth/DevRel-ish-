@@ -32,6 +32,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   const b = body as Record<string, unknown>;
   const speakerName = String(b.speakerName ?? "").trim();
   if (!speakerName) return json({ error: "Speaker name is required." }, 400);
+  const imageAlt = typeof b.speakerImageAlt === "string" ? b.speakerImageAlt.trim() : "";
+  if (imageAlt.length > 300) return json({ error: "Photo description must be 300 characters or fewer." }, 400);
 
   const [{ val: currentCount }] = await db
     .select({ val: count() })
@@ -45,6 +47,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     speakerJobTitle: b.speakerJobTitle ? String(b.speakerJobTitle).trim() || null : null,
     speakerCompany: b.speakerCompany ? String(b.speakerCompany).trim() || null : null,
     speakerImageUrl: b.speakerImageUrl ? String(b.speakerImageUrl).trim() || null : null,
+    speakerImageAlt: b.speakerImageUrl ? imageAlt || null : null,
     speakerBio: b.speakerBio ? String(b.speakerBio).trim() || null : null,
     sortOrder: currentCount,
     createdAt: new Date(),

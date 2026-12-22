@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { db, Meetups, Groups, RSVPs, eq, and } from "astro:db";
 import { resolveCapacity, resolveLocation } from "../../../lib/gatherings";
-import { enqueueGatheringDeletion, enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
+import { enqueueAdoptedGatheringClaim, enqueueGatheringDeletion, enqueueGatheringPublication, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
 
 export const prerender = false;
 
@@ -36,6 +36,9 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
   const { title, description, date, time, endTime, mode, venue, joinUrl, address, capacity } =
     body as Record<string, unknown>;
 
+  if (meetup.adopted && [title, description, date, time, endTime, mode, venue, joinUrl, address].some((value) => value !== undefined)) {
+    return json({ error: "Edit these event details at the original source." }, 409);
+  }
   if (meetup.lumaUrl && [date, time, endTime, joinUrl, capacity].some((value) => value !== undefined)) {
     return json({ error: "Use the dashboard to edit the schedule for this Luma listing." }, 400);
   }
@@ -99,7 +102,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
 
   // A successful local edit is durable publication work, even if the PDS is
   // unavailable during this request.
-  const job = await enqueueGatheringPublication(meetup.groupId, meetup.id);
+  const job = await (meetup.adopted ? enqueueAdoptedGatheringClaim : enqueueGatheringPublication)(meetup.groupId, meetup.id);
   await reconcilePublicationOutbox({ ids: [job], limit: 1 });
 
   return json({ ok: true });

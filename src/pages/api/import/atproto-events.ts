@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
-import { db, Meetups, Groups, eq } from "astro:db";
+import { AtInactiveRepos, db, Meetups, Groups, eq } from "astro:db";
 import { generateId } from "../../../lib/utils";
 import { EVENT_NSID, gatheringModeFrom } from "../../../lib/atproto-records";
+import { adoptedEventValues, readCalendarEvent, sourceEventStatus } from "../../../lib/adopted-event";
 import { enqueueAdoptedGatheringClaim, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
 import { coerceToAtUri, getRecord, listRecords, parseAtUri } from "../../../lib/atproto-repo";
 
@@ -112,16 +113,17 @@ export const POST: APIRoute = async ({ request, locals }) => {
       results.push({ uri, ok: false, error: "Could not read that record." });
       continue;
     }
-
-    const ev = toDiscovered(record.uri, record.cid, record.value, adopted);
-    if (!ev.startsAt) {
-      results.push({ uri, ok: false, error: "Event has no start time." });
+    const did = parseAtUri(record.uri)?.did;
+    const [inactive] = did ? await db.select().from(AtInactiveRepos).where(eq(AtInactiveRepos.did, did)) : [];
+    if (inactive || adopted.has(record.uri)) {
+      results.push({ uri, ok: false, error: inactive ? "The source account is unavailable." : "Already on DevRel(ish)." });
       continue;
     }
 
-    const start = new Date(ev.startsAt);
-    if (isNaN(start.getTime())) {
-      results.push({ uri, ok: false, error: "Event has an unreadable start time." });
+    const event = readCalendarEvent(record.value);
+    const snapshot = event && adoptedEventValues(event);
+    if (!snapshot) {
+      results.push({ uri, ok: false, error: "Event needs a name and a readable start time." });
       continue;
     }
 
@@ -129,20 +131,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
     await db.insert(Meetups).values({
       id: meetupId,
       groupId: group.id,
-      title: ev.name.slice(0, 200),
-      description: ev.description ?? "",
-      date: start,
-      time: start.toISOString().slice(11, 16),
-      mode: ev.mode,
-      // An online event genuinely has no venue; an in-person one whose record
-      // omitted the venue name still needs something in the column.
-      venue: ev.mode === "virtual" ? null : ev.venue ?? "See event details",
-      city: ev.city,
-      country: ev.country,
-      // Unlimited rather than a capacity we'd be inventing on the organizer's
-      // behalf — they can set a real one by editing the gathering.
-      capacity: null,
-      status: ev.cancelled ? "canceled" : "active",
+      ...snapshot,
+      atSourceCheckedAt: new Date(),
       // Point at the EXISTING record rather than writing a new one.
       atEventUri: record.uri,
       atEventCid: record.cid,
@@ -155,8 +145,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const job = await enqueueAdoptedGatheringClaim(group.id, meetupId);
     await reconcilePublicationOutbox({ ids: [job], limit: 1 });
 
-    adopted.add(uri);
-    results.push({ uri, ok: true, name: ev.name });
+    adopted.add(record.uri);
+    results.push({ uri, ok: true, name: snapshot.title });
   }
 
   return json({ results, imported: results.filter((r) => r.ok).length });
@@ -173,21 +163,20 @@ function toDiscovered(
   value: Record<string, unknown>,
   adopted: Set<string>
 ): DiscoveredEvent {
-  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-  const locations = Array.isArray(value.locations) ? value.locations : [];
-  const first = (locations[0] ?? {}) as Record<string, unknown>;
+  const event = readCalendarEvent(value);
+  const snapshot = event && adoptedEventValues(event);
 
   return {
     uri,
     cid,
-    name: str(value.name) ?? "Untitled event",
-    startsAt: str(value.startsAt),
-    description: str(value.description),
-    mode: gatheringModeFrom(value.mode),
-    venue: str(first.name),
-    city: str(first.locality) ?? str(first.city),
-    country: str(first.country),
-    cancelled: value.status === "community.lexicon.calendar.event#cancelled",
+    name: event?.title ?? "Untitled event",
+    startsAt: event?.start ?? null,
+    description: event?.description ?? null,
+    mode: gatheringModeFrom(event?.mode),
+    venue: snapshot?.venue ?? null,
+    city: snapshot?.city ?? null,
+    country: snapshot?.country ?? null,
+    cancelled: sourceEventStatus(event?.status ?? null) === "canceled",
     alreadyAdopted: adopted.has(uri),
   };
 }

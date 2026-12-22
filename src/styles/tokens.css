@@ -9,6 +9,7 @@
  */
 
 :root {
+  color-scheme: light;
   /* ── Paper · three steps, warm enough to read as paper rather than grey ─── */
   --color-paper: oklch(95.5% 0.022 68);    /* #faeee1 — the page */
   --color-paper-2: oklch(92.5% 0.026 66);  /* #f3e3d5 — raised bands, card fills */
@@ -127,4 +128,35 @@
   --z-header: 30;
   --z-overlay: 40;
   --z-modal: 50;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-paper: #231c18;
+    --color-paper-2: #2d241f;
+    --color-paper-3: #382d27;
+    --color-ink: #faeee1;
+    --color-ink-2: #e6d3c4;
+    --color-muted: #c4ab9c;
+    --color-rule: #615044;
+    --color-rule-2: #504136;
+    --color-rule-strong: #a98774;
+    --color-accent: #ffa17f;
+    --color-accent-deep: #ffc1a9;
+    --color-accent-wash: #48291f;
+    --color-accent-ink: #251915;
+    --color-sun: #f1c474;
+    --color-sun-wash: #3e321b;
+    --color-focus: #ffb596;
+    --color-ok: #a3d8ad;
+    --color-ok-wash: #243525;
+    --color-danger: #ffb2a9;
+    --color-danger-wash: #462626;
+    --color-notice: #f2cb7c;
+    --color-notice-wash: #41331d;
+    --color-info: #a8d2f0;
+    --color-info-wash: #243443;
+    --color-scrim: oklch(10% 0.020 48 / 0.65);
+  }
 }

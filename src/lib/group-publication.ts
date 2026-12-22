@@ -1,5 +1,7 @@
 import { db, AppUser, Groups, eq } from "astro:db";
 import { pdsPut } from "./atproto-pds";
+import { ownedRecordKey } from "./atproto-repo";
+import { reserveRepoRecordKey } from "./repo-record-keys";
 import { getGroupPublisher } from "./group-publisher";
 import { buildAddress, GROUP_NSID } from "./atproto-records";
 
@@ -39,7 +41,9 @@ export async function reconcileGroupPublication(group: GroupRow): Promise<void> 
 
   const people = await db.select({ did: AppUser.did }).from(AppUser).where(eq(AppUser.groupId, group.id));
   const coOrganizers = people.map(({ did }) => did).filter((did) => did !== group.managerId);
-  const uri = `at://${group.publisherDid}/${GROUP_NSID}/group-${group.id}`;
-  const result = await pdsPut(session, uri, groupRecordFor(group, coOrganizers));
+  const existingKey = ownedRecordKey(group.atUri, session.did, GROUP_NSID);
+  const key = existingKey ?? (await reserveRepoRecordKey(session.did, GROUP_NSID, group.id)).rkey;
+  const uri = `at://${session.did}/${GROUP_NSID}/${key}`;
+  const result = await pdsPut(session, uri, groupRecordFor(group, coOrganizers), existingKey ? group.atCid : null);
   await db.update(Groups).set({ atUri: result.uri, atCid: result.cid }).where(eq(Groups.id, group.id));
 }

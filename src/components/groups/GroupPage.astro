@@ -126,6 +126,9 @@ const ogDescription = (() => {
 
           {!isGroupClosed && !group.atmosphereDid && Astro.locals.user && group.atUri && group.atCid && (
             <div class="join-action">
+              {Astro.url.searchParams.get("consent") === "failed" && (
+                <p role="alert">Membership access was not granted. You can try again.</p>
+              )}
               {Astro.url.searchParams.get("joined") === "atproto" ? (
                 <span class="join-success">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -1,14 +1,13 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import { localReturnPath } from "../../lib/oauth-intent";
 
-const redirectTo = Astro.url.searchParams.get("redirect") ?? "";
+const redirectTo = localReturnPath(Astro.url.searchParams.get("redirect"));
 const errorParam = Astro.url.searchParams.get("error") ?? "";
 const isPublisherConnection = Astro.url.searchParams.get("intent") === "publisher";
 
 if (Astro.locals.user && !isPublisherConnection) {
-  const dest = redirectTo.startsWith("/") ? redirectTo :
-    (Astro.locals.user.role === "admin" ? "/admin" : "/dashboard");
-  return Astro.redirect(dest);
+  return Astro.redirect(redirectTo ?? (Astro.locals.user.role === "admin" ? "/admin" : "/dashboard"));
 }
 ---
 
@@ -18,7 +17,7 @@ if (Astro.locals.user && !isPublisherConnection) {
       <div class="auth-card">
         <div class="auth-header">
           <div class="auth-logo" aria-hidden="true">◎</div>
-          <h1>{isPublisherConnection ? "Connect your group account" : "Welcome back"}</h1>
+          <h1>{isPublisherConnection ? "Connect your group account" : "Sign in with AT Protocol"}</h1>
           <p>
             {isPublisherConnection
               ? "Sign in with the dedicated account that will publish this group’s public ATProto records. This will not replace your organizer login."
@@ -32,9 +31,9 @@ if (Astro.locals.user && !isPublisherConnection) {
 
         <div id="login-error" class="alert alert-error" role="alert" hidden></div>
 
-        <form id="login-form" class="auth-form" novalidate>
+        <form id="login-form" class="auth-form" data-return-to={redirectTo} data-intent={isPublisherConnection ? "publisher" : "sign-in"}>
           <div class="form-group">
-            <label for="handle">Handle, DID, or server</label>
+            <label for="handle">AT Protocol handle</label>
             <input
               id="handle"
               name="handle"
@@ -42,12 +41,14 @@ if (Astro.locals.user && !isPublisherConnection) {
               required
               autocomplete="username"
               autocapitalize="none"
+              spellcheck="false"
+              maxlength="253"
+              list="suggested-handles"
+              aria-describedby="handle-hint"
               placeholder="you.bsky.social"
             />
-            <span class="form-hint">
-              Any AT Protocol account works — Bluesky, a community-run server, or a PDS you host
-              yourself. You can also enter a DID (<code>did:plc:…</code>) or your server's URL.
-            </span>
+            <datalist id="suggested-handles"></datalist>
+            <span class="form-hint" id="handle-hint">Use your Bluesky handle or the handle from another AT Protocol app.</span>
           </div>
 
           <button type="submit" id="submit-btn" class="btn btn-primary" style="width: 100%; justify-content: center;">
@@ -101,10 +102,44 @@ if (Astro.locals.user && !isPublisherConnection) {
   const form = document.getElementById("login-form") as HTMLFormElement;
   const errorEl = document.getElementById("login-error") as HTMLDivElement;
   const submitBtn = document.getElementById("submit-btn") as HTMLButtonElement;
+  const handleInput = document.getElementById("handle") as HTMLInputElement;
+  const handles = document.getElementById("suggested-handles");
+  let searchTimer: number | undefined;
+  let search: AbortController | undefined;
+
+  handleInput.addEventListener("input", () => {
+    window.clearTimeout(searchTimer);
+    search?.abort();
+    handles?.replaceChildren();
+    const query = handleInput.value.trim().replace(/^@/, "");
+    if (query.length < 3 || /[\s:/]/.test(query)) return;
+    searchTimer = window.setTimeout(async () => {
+      const controller = new AbortController();
+      search = controller;
+      const params = new URLSearchParams({ q: query, limit: "6" });
+      try {
+        const response = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead?${params}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const { actors } = await response.json() as { actors?: Array<{ handle?: unknown; displayName?: unknown }> };
+        if (controller.signal.aborted) return;
+        for (const actor of actors ?? []) {
+          if (typeof actor.handle !== "string" || !actor.handle.includes(".")) continue;
+          const option = document.createElement("option");
+          option.value = actor.handle;
+          if (typeof actor.displayName === "string") option.label = actor.displayName;
+          handles?.append(option);
+        }
+      } catch {
+        // A handle still works if the suggestion service is unavailable.
+      }
+    }, 250);
+  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const handle = (form.elements.namedItem("handle") as HTMLInputElement).value.trim();
+    const handle = handleInput.value.trim();
     if (!handle) return;
 
     errorEl.hidden = true;
@@ -115,7 +150,7 @@ if (Astro.locals.user && !isPublisherConnection) {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ handle }),
+        body: JSON.stringify({ handle, intent: form.dataset.intent, returnTo: form.dataset.returnTo }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) {

@@ -6,7 +6,10 @@
 // the dashboard never reached the network at all.
 
 import { db, Meetups, Groups, eq } from "astro:db";
+import { isValidTid } from "@atproto/syntax";
 import { pdsPut } from "./atproto-pds";
+import { ownedRecordKey } from "./atproto-repo";
+import { reserveRepoRecordKey } from "./repo-record-keys";
 import { getGroupPublisher } from "./group-publisher";
 import { lumaEventInstant } from "./luma-schedule";
 import {
@@ -84,92 +87,24 @@ function metaRecordFor(
   };
 }
 
-/**
- * Publish a newly created gathering to the group's PDS.
- *
- * Best-effort convenience wrapper. New application paths enqueue the durable
- * outbox instead; this is retained for callers that only need an immediate
- * attempt. Returns whether the write landed.
- */
-async function writeNewGathering(meetup: GatheringRow, group: GroupRow): Promise<void> {
-  if (!group.publisherDid) throw new Error("The group publisher account is not connected");
-  const session = await getGroupPublisher(group);
-
-  // A deterministic rkey prevents a timeout between the PDS write and the DB
-  // update from producing a duplicate event on retry.
-  const eventUri = `at://${group.publisherDid}/${EVENT_NSID}/gathering-${meetup.id}`;
-  const event = await pdsPut(session, eventUri, eventRecordFor(meetup, group));
-  await db.update(Meetups).set({ atEventUri: event.uri, atEventCid: event.cid }).where(eq(Meetups.id, meetup.id));
-
-  if (group.atUri && group.atCid) {
-    const metaUri = `at://${group.publisherDid}/${EVENT_META_NSID}/gathering-${meetup.id}`;
-    const meta = await pdsPut(session, metaUri, metaRecordFor(meetup, group, event));
-    await db.update(Meetups).set({ atMetaUri: meta.uri, atMetaCid: meta.cid }).where(eq(Meetups.id, meetup.id));
-  }
-}
-
 export async function reconcileGatheringPublication(meetup: GatheringRow, group: GroupRow): Promise<void> {
   if (meetup.adopted) return;
   if (!group.publisherDid) throw new Error("The group publisher account is not connected");
 
-  // Records authored before the dedicated group publisher model cannot be
-  // safely updated. Publish a new canonical record under the group account.
-  if (!meetup.atEventUri || meetup.atEventUri.split("/")[2] !== group.publisherDid) {
-    await writeNewGathering(meetup, group);
-    return;
-  }
-
   const session = await getGroupPublisher(group);
-  const event = await pdsPut(session, meetup.atEventUri, eventRecordFor(meetup, group));
-  await db.update(Meetups).set({ atEventCid: event.cid }).where(eq(Meetups.id, meetup.id));
+  const existingEventKey = ownedRecordKey(meetup.atEventUri, session.did, EVENT_NSID);
+  const key = existingEventKey ?? (await reserveRepoRecordKey(session.did, EVENT_NSID, meetup.id)).rkey;
+  const eventUri = `at://${session.did}/${EVENT_NSID}/${key}`;
+  const event = await pdsPut(session, eventUri, eventRecordFor(meetup, group), existingEventKey ? meetup.atEventCid : null);
+  await db.update(Meetups).set({ atEventUri: event.uri, atEventCid: event.cid }).where(eq(Meetups.id, meetup.id));
 
   if (group.atUri && group.atCid) {
-    const metaUri = meetup.atMetaUri?.split("/")[2] === group.publisherDid
-      ? meetup.atMetaUri
-      : `at://${group.publisherDid}/${EVENT_META_NSID}/gathering-${meetup.id}`;
-    const meta = await pdsPut(session, metaUri, metaRecordFor(meetup, group, event));
+    const existingMetaKey = ownedRecordKey(meetup.atMetaUri, session.did, EVENT_META_NSID);
+    const metaKey = existingMetaKey ?? (isValidTid(key)
+      ? key
+      : (await reserveRepoRecordKey(session.did, EVENT_META_NSID, meetup.id)).rkey);
+    const metaUri = `at://${session.did}/${EVENT_META_NSID}/${metaKey}`;
+    const meta = await pdsPut(session, metaUri, metaRecordFor(meetup, group, event), existingMetaKey ? meetup.atMetaCid : null);
     await db.update(Meetups).set({ atMetaUri: meta.uri, atMetaCid: meta.cid }).where(eq(Meetups.id, meetup.id));
   }
-}
-
-export async function publishGathering(meetup: GatheringRow, group: GroupRow): Promise<boolean> {
-  try {
-    await reconcileGatheringPublication(meetup, group);
-    return true;
-  } catch (err) {
-    console.error("[gatherings] PDS publish failed:", err);
-    return false;
-  }
-}
-
-/**
- * Push local edits to the already-published record.
- *
- * `putRecord` replaces the record wholesale, so `eventRecordFor` rebuilds every
- * field — including `status`, which must survive an edit to a cancelled event.
- *
- * Only the repo that owns a record can update it, and `pdsPut` always targets
- * `session.did`. An admin editing someone else's gathering would otherwise write
- * into their own repo, so the URI's DID has to match the caller.
- */
-export async function syncGathering(meetup: GatheringRow, group: GroupRow): Promise<boolean> {
-  try {
-    await reconcileGatheringPublication(meetup, group);
-    return true;
-  } catch (err) {
-    console.error("[gatherings] PDS sync failed:", err);
-    return false;
-  }
-}
-
-/**
- * Publish if the gathering has never reached the network, otherwise update.
- * Lets callers stop caring which case they're in — including gatherings created
- * before the dashboard wrote to the PDS at all. Adopted events fall through to
- * `syncGathering`, which declines to touch them.
- */
-export async function publishOrSyncGathering(meetup: GatheringRow, group: GroupRow): Promise<boolean> {
-  return meetup.atEventUri
-    ? syncGathering(meetup, group)
-    : publishGathering(meetup, group);
 }

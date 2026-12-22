@@ -1,0 +1,70 @@
+---
+import DashboardLayout from "../../layouts/DashboardLayout.astro";
+import { CommunityEventModeration, db, desc, eq } from "astro:db";
+import { atEventPath } from "../../lib/at-events";
+import { communityEventTitle, eventModerationUri } from "../../lib/community-event-moderation";
+
+if (!Astro.locals.user) return Astro.redirect("/auth/login?redirect=%2Fadmin%2Fevents");
+if (Astro.locals.user.role !== "admin") return new Response("Forbidden", { status: 403 });
+let error = "";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const uri = eventModerationUri(form.get("uri"));
+  const action = form.get("action");
+  if (!uri || (action !== "hide" && action !== "restore" && action !== "dismiss")) {
+    error = "Enter a valid calendar event AT URI.";
+  } else {
+    const [item] = await db.select().from(CommunityEventModeration).where(eq(CommunityEventModeration.uri, uri));
+    const title = item?.title ?? await communityEventTitle(uri);
+    if (!title) {
+      error = "That event could not be found.";
+    } else {
+      const values = { hidden: action === "hide" || (action === "dismiss" && !!item?.hidden), reviewedAt: new Date() };
+      await db.insert(CommunityEventModeration).values({ uri, title, ...values })
+        .onConflictDoUpdate({ target: CommunityEventModeration.uri, set: values });
+      return Astro.redirect("/admin/events", 303);
+    }
+  }
+}
+
+const items = await db.select().from(CommunityEventModeration)
+  .orderBy(desc(CommunityEventModeration.reportedAt), desc(CommunityEventModeration.reviewedAt)).limit(100);
+---
+
+<DashboardLayout title="Event reports">
+  <h1>Event reports</h1>
+  {error && <p class="alert alert-error" role="alert">{error}</p>}
+  <form method="POST" class="hide-event">
+    <label for="uri">Hide an event by AT URI</label>
+    <input id="uri" name="uri" type="text" required placeholder="at://did:…/community.lexicon.calendar.event/…" />
+    <button class="btn btn-primary" type="submit" name="action" value="hide">Hide event</button>
+  </form>
+  {items.length === 0 && <p>No events have been reported or hidden.</p>}
+  <ul class="reports" role="list">
+    {items.map((item) => (
+      <li>
+        <h2>{item.title}</h2>
+        <p>{item.hidden ? "Hidden" : item.reviewedAt ? "Reviewed" : "Awaiting review"}</p>
+        {item.reason && <p>{item.reason}</p>}
+        {item.hidden ? <code>{item.uri}</code> : <a href={atEventPath(item.uri) ?? "/gatherings"}>View public listing</a>}
+        <form method="POST" class="actions">
+          <input type="hidden" name="uri" value={item.uri} />
+          <button class="btn btn-ghost btn-sm" type="submit" name="action" value={item.hidden ? "restore" : "hide"}>
+            {item.hidden ? "Restore listing" : "Hide event"}
+          </button>
+          {!item.hidden && !item.reviewedAt && <button class="btn btn-ghost btn-sm" type="submit" name="action" value="dismiss">Mark reviewed</button>}
+        </form>
+      </li>
+    ))}
+  </ul>
+</DashboardLayout>
+
+<style>
+  .hide-event { display: grid; gap: 0.6rem; margin-block: 1.5rem; max-width: 44rem; }
+  .hide-event button { justify-self: start; }
+  .reports { display: grid; gap: 1rem; list-style: none; padding: 0; }
+  .reports li { border: var(--rule-hair) solid var(--color-rule); padding: 1rem; border-radius: var(--radius-sm); }
+  .reports code { overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+</style>

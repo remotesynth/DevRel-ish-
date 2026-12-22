@@ -1,41 +1,45 @@
 import type { APIRoute } from "astro";
+import { OAuthCallbackError } from "@atproto/oauth-client-node";
 import { getOAuthClient } from "../../../lib/atproto-oauth";
 import { createSession, getSessionUser, upsertUser, SESSION_COOKIE } from "../../../lib/session";
 import { resolveHandleFromDid } from "../../../lib/atproto-identity";
 import { and, db, Groups, eq, isNull } from "astro:db";
 import { enqueueGroupPublication, reconcilePublicationOutbox } from "../../../lib/publication-outbox";
-import {
-  OAUTH_INTENT_COOKIE,
-  OAUTH_INTENT_COOKIE_OPTIONS,
-  publisherIntentGroupId,
-} from "../../../lib/oauth-intent";
+import { OAUTH_BROWSER_COOKIE, localReturnPath, readOAuthIntent } from "../../../lib/oauth-intent";
+import { canPublishLegacyGroup, hasRepoWrite } from "../../../lib/oauth-scopes";
+import { readPublicProfile } from "../../../lib/atproto-profile";
 
 export const prerender = false;
 
 export const GET: APIRoute = async ({ url, cookies, redirect }) => {
   const params = url.searchParams;
 
-  if (params.get("error")) {
-    const desc = params.get("error_description") ?? params.get("error");
-    console.error("[auth/callback] OAuth error:", desc);
-    return redirect(`/auth/login?error=${encodeURIComponent("Sign-in was cancelled or failed.")}`);
-  }
-
   try {
     const client = await getOAuthClient();
-    const { session } = await client.callback(params);
+    const { session, state } = await client.callback(params);
+    const intent = readOAuthIntent(state);
+    if (!intent || (intent.flow !== "repo-write" && (!intent.browser || intent.browser !== cookies.get(OAUTH_BROWSER_COOKIE)?.value))) {
+      return redirect("/auth/login?error=" + encodeURIComponent("Start sign-in again in this browser."));
+    }
 
     const did = session.did;
+    const returnTo = localReturnPath(intent.returnTo);
+    const operatorSessionId = cookies.get(SESSION_COOKIE)?.value;
+    const operator = operatorSessionId ? await getSessionUser(operatorSessionId) : null;
 
-    const publisherGroupId = publisherIntentGroupId(cookies.get(OAUTH_INTENT_COOKIE)?.value);
-    if (publisherGroupId) {
-      cookies.delete(OAUTH_INTENT_COOKIE, OAUTH_INTENT_COOKIE_OPTIONS);
+    if (intent.flow === "repo-write") {
+      if (did !== intent.userDid || did !== operator?.did || !intent.collection ||
+          !hasRepoWrite((await session.getTokenInfo(false)).scope, intent.collection)) {
+        return grantError(returnTo, url);
+      }
+      return redirect(returnTo ?? "/dashboard");
+    }
 
-      const operatorSessionId = cookies.get(SESSION_COOKIE)?.value;
-      const operator = operatorSessionId ? await getSessionUser(operatorSessionId) : null;
-      const [group] = await db.select().from(Groups).where(eq(Groups.id, publisherGroupId));
+    if (intent.flow === "publisher" && intent.groupId) {
+      const [group] = await db.select().from(Groups).where(eq(Groups.id, intent.groupId));
 
-      if (!operator || !group || (group.managerId !== operator.did && operator.role !== "admin")) {
+      if (!operator || operator.did !== intent.userDid || !group || (group.managerId !== operator.did && operator.role !== "admin") ||
+          !canPublishLegacyGroup((await session.getTokenInfo(false)).scope)) {
         return redirect("/dashboard?error=publisher-authorization");
       }
       if (did === operator.did) {
@@ -49,16 +53,13 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
       await reconcilePublicationOutbox({ ids: [job], limit: 1 });
       return redirect("/dashboard?publisher=connected");
     }
+    if (intent.flow !== "sign-in") return redirect("/dashboard?error=publisher-authorization");
 
-    // Resolve handle from the DID document — works for any ATProto PDS.
-    let handle: string = did;
-    try {
-      handle = await resolveHandleFromDid(did);
-    } catch (err) {
-      console.warn("[auth/callback] Handle resolution failed, using DID:", err);
-    }
-
-    await upsertUser({ did, handle });
+    const [handle, profile] = await Promise.all([
+      resolveHandleFromDid(did).catch(() => did),
+      readPublicProfile(did).catch(() => ({})),
+    ]);
+    await upsertUser({ did, handle: handle === did ? "" : handle, ...profile });
     const sessionId = await createSession(did);
 
     const isDev = import.meta.env.DEV;
@@ -74,12 +75,23 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
     return new Response(null, {
       status: 302,
       headers: {
-        location: "/dashboard",
+        location: returnTo ?? "/dashboard",
         "set-cookie": cookieOpts,
       },
     });
   } catch (err) {
+    if (err instanceof OAuthCallbackError) {
+      const intent = readOAuthIntent(err.state);
+      if (intent?.flow === "repo-write") return grantError(localReturnPath(intent.returnTo), url);
+      if (intent?.flow === "publisher") return redirect("/dashboard?error=publisher-authorization");
+    }
     console.error("[auth/callback] callback failed:", err);
     return redirect("/auth/login?error=" + encodeURIComponent("Sign-in failed. Please try again."));
   }
 };
+
+function grantError(returnTo: string | null, origin: URL) {
+  const target = new URL(returnTo ?? "/dashboard", origin);
+  target.searchParams.set("consent", "failed");
+  return Response.redirect(target, 303);
+}

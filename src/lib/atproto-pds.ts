@@ -1,6 +1,7 @@
 import type { OAuthSession } from "@atproto/oauth-client-node";
 import { getOAuthClient } from "./atproto-oauth";
 import { parseAtUri } from "./atproto-repo";
+import { hasRepoWrite, personalWriteScope, type PersonalCollection } from "./oauth-scopes";
 
 export { pdsPut } from "./atproto-repo";
 
@@ -18,29 +19,18 @@ export async function getPdsSession(did: string): Promise<PdsSession | null> {
   }
 }
 
-
-// Create a new record in the user's repo. Returns the canonical { uri, cid }.
-export async function pdsCreate(
-  session: PdsSession,
-  collection: string,
-  record: Record<string, unknown>,
-  rkey?: string
-): Promise<{ uri: string; cid: string }> {
-  const res = await session.fetchHandler("/xrpc/com.atproto.repo.createRecord", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      repo: session.did,
-      collection,
-      ...(rkey ? { rkey } : {}),
-      record: { $type: collection, ...record },
-    }),
+/** Reuse an existing grant, or return the provider's consent URL for this action. */
+export async function getPersonalWriteAccess(did: string, collection: PersonalCollection, returnTo: string):
+  Promise<{ session: PdsSession; consent: null } | { session: null; consent: string }> {
+  const session = await getPdsSession(did);
+  const scope = (await session?.getTokenInfo(false))?.scope;
+  if (session && hasRepoWrite(scope, collection)) return { session, consent: null };
+  const client = await getOAuthClient();
+  const url = await client.authorize(did, {
+    scope: personalWriteScope(collection, scope),
+    state: JSON.stringify({ flow: "repo-write", userDid: did, collection, returnTo }),
   });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(`createRecord(${collection}) ${res.status}: ${body.message ?? "unknown"}`);
-  }
-  return res.json() as Promise<{ uri: string; cid: string }>;
+  return { session: null, consent: url.toString() };
 }
 
 // Delete a record from the user's repo.

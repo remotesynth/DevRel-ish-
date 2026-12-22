@@ -18,6 +18,7 @@ interface AppUser {
   did: string;
   handle: string;
   displayName: string | null;
+  avatarUrl: string | null;
   role: string;        // "admin" | "user"
   groupId: string | null;
 }

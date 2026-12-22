@@ -80,6 +80,7 @@ const justCreated = Astro.url.searchParams.get("created") === "1";
                   <td>
                     <span class="meetup-title">{m.title}</span>
                     {isCanceled && <span class="badge-canceled">Cancelled</span>}
+                    {m.status === "unavailable" && <span class="badge-past">Source unavailable</span>}
                     {!isCanceled && isPast && <span class="badge badge-past">Past</span>}
                   </td>
                   <td class="nowrap">
@@ -102,18 +103,19 @@ const justCreated = Astro.url.searchParams.get("created") === "1";
                           Speakers
                         </a>
                       )}
-                      {!isCanceled && (
+                      {(!isCanceled || m.adopted) && (
                         <a href={`/dashboard/gatherings/${m.id}/edit`} class="btn btn-ghost btn-sm">
                           Edit
                         </a>
                       )}
-                      <button
+                      {m.atSourceUrl && <a href={m.atSourceUrl} class="btn btn-ghost btn-sm">Original listing</a>}
+                      {!m.adopted && <button
                         type="button"
                         class:list={["btn btn-sm", isCanceled ? "btn-ghost" : "btn-ghost btn-cancel-meetup"]}
                         data-dialog={`dialog-${m.id}`}
                       >
                         {isCanceled ? "Restore" : "Cancel"}
-                      </button>
+                      </button>}
                     </div>
                   </td>
                 </tr>
@@ -125,7 +127,7 @@ const justCreated = Astro.url.searchParams.get("created") === "1";
     )
   }
 
-  {meetups.map((m) => {
+  {meetups.filter((m) => !m.adopted).map((m) => {
     const isCanceled = m.status === "canceled";
     return (
       <dialog id={`dialog-${m.id}`} class="confirm-dialog">
