@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blueskyEventPost, communityEventPath, communityEventTimeZone, isUpcomingPublicEvent } from "../src/lib/bluesky-event-post";
+import { selectEventOccurrences, sourceEventOccurrence } from "../src/lib/bluesky-event-occurrence";
 
 test("event posts contain a byte-accurate link and fit the Bluesky text limit", () => {
   const date = "2027-01-20T16:00:00+05:30";
@@ -35,4 +36,37 @@ test("announcements skip canceled, postponed, past, and distant events", () => {
   }
   assert.equal(isUpcomingPublicEvent(99, null, 100, 200), false);
   assert.equal(isUpcomingPublicEvent(201, null, 100, 200), false);
+});
+
+test("copies of a calendar occurrence share a key and prefer the timed version", () => {
+  const source = "https://calendar.colorado.edu/event/science-and-technology-committee-meeting";
+  const make = (id: string, startsAt: string, link = source) => ({
+    id, startsAt, startsAtMs: Date.parse(startsAt), sourceOccurrence: sourceEventOccurrence([link], startsAt),
+  });
+  const placeholder = make("midnight record", "2026-12-28T00:00:00-07:00", source + "/?utm_medium=calendar");
+  const meeting = make("timed record", "2026-12-28T19:00:00-07:00");
+  const nextMeeting = make("next occurrence", "2027-01-04T19:00:00-07:00");
+  assert.equal(placeholder.sourceOccurrence, meeting.sourceOccurrence);
+  assert.notEqual(meeting.sourceOccurrence, nextMeeting.sourceOccurrence);
+  assert.deepEqual(selectEventOccurrences([placeholder, nextMeeting, meeting]), [meeting, nextMeeting]);
+});
+
+test("different Meetup occurrences and explicit same-day session links keep separate identities", () => {
+  const start = "2026-12-23T01:30:00Z";
+  const meetup = "https://www.meetup.com/dmv_builders/events/";
+  assert.equal(
+    sourceEventOccurrence([meetup + "smhgcvyjcqbdc/?utm_source=feed"], start),
+    sourceEventOccurrence(["https://meetup.com/events/smhgcvyjcqbdc"], start),
+  );
+  assert.notEqual(
+    sourceEventOccurrence([meetup + "smhgcvyjcqbdc"], start),
+    sourceEventOccurrence([meetup + "smhgcvyjcqbmc"], start),
+  );
+  const shared = "https://calendar.example/events/meetup";
+  assert.notEqual(
+    sourceEventOccurrence([shared + "?occurrence=first"], start),
+    sourceEventOccurrence([shared + "?occurrence=second"], start),
+  );
+  assert.equal(sourceEventOccurrence(["https://example.test/", "https://zoom.us/j/123456789"], start), null);
+  assert.equal(sourceEventOccurrence(["https://lu.ma/my-event"], start), sourceEventOccurrence(["https://luma.com/my-event"], start));
 });

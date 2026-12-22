@@ -225,6 +225,7 @@ const AtEvents = defineTable({
     did: column.text(),                     // creator DID
     name: column.text(),
     startsAt: column.text(),                // ISO datetime string
+    sourceStartsAt: column.text({ optional: true }), // original offset for the source calendar date
     endsAt: column.text({ optional: true }),
     description: column.text({ optional: true }),
     locationJson: column.text({ optional: true }), // JSON-serialized locations array
@@ -452,6 +453,7 @@ const BlueskyEventPosts = defineTable({
     meetupId: column.text({ optional: true }),
     eventUri: column.text({ optional: true }),
     lumaUrl: column.text({ optional: true }),
+    sourceOccurrence: column.text({ optional: true }),
     nextAttemptAt: column.date(),
     createdAt: column.date({ default: NOW }),
     publishedAt: column.date({ optional: true }),
@@ -460,6 +462,7 @@ const BlueskyEventPosts = defineTable({
     { name: "bluesky_posts_meetup", on: ["publisherDid", "meetupId"], unique: true },
     { name: "bluesky_posts_event", on: ["publisherDid", "eventUri"], unique: true },
     { name: "bluesky_posts_luma", on: ["publisherDid", "lumaUrl"], unique: true },
+    { name: "bluesky_posts_source_occurrence", on: ["publisherDid", "sourceOccurrence"], unique: true },
   ],
 });
 
