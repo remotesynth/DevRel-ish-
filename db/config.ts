@@ -414,6 +414,24 @@ const PublicationOutbox = defineTable({
   },
 });
 
+const BlueskyEventPosts = defineTable({
+  columns: {
+    rkey: column.text({ primaryKey: true }),
+    publisherDid: column.text(),
+    meetupId: column.text({ optional: true }),
+    eventUri: column.text({ optional: true }),
+    lumaUrl: column.text({ optional: true }),
+    nextAttemptAt: column.date(),
+    createdAt: column.date({ default: NOW }),
+    publishedAt: column.date({ optional: true }),
+  },
+  indexes: [
+    { name: "bluesky_posts_meetup", on: ["publisherDid", "meetupId"], unique: true },
+    { name: "bluesky_posts_event", on: ["publisherDid", "eventUri"], unique: true },
+    { name: "bluesky_posts_luma", on: ["publisherDid", "lumaUrl"], unique: true },
+  ],
+});
+
 export default defineDb({
   tables: {
     Groups,
@@ -437,6 +455,7 @@ export default defineDb({
     OAuthState,
     OAuthSession,
     PublicationOutbox,
+    BlueskyEventPosts,
     JetstreamCursor,
     BackfilledRepos,
     AtEvents,

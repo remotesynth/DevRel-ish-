@@ -17,6 +17,7 @@
     "@astrojs/db": "^0.21.3",
     "@astrojs/netlify": "^8.2.5",
     "@astrojs/react": "^6.0.5",
+    "@atproto/common-web": "0.5.3",
     "@atproto/jwk-jose": "^0.2.3",
     "@atproto/lex-schema": "0.4.1",
     "@atproto/lex-space": "0.1.0",

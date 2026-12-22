@@ -17,3 +17,4 @@ export function hasPublicationWorkerAuthorization(request: Request): boolean {
 }
 
 export const PUBLICATION_WORKER_HEADER = HEADER;
+export const BLUESKY_EVENT_POSTS_PATH = "/api/internal/promote-events";
