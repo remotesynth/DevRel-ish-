@@ -115,10 +115,11 @@ export async function indexRecord(
       return false;
     }
     const write = {
-      sql: `INSERT INTO "AtEvents" (uri, cid, did, name, startsAt, endsAt, description, locationJson, urisJson, mode, status, topical, topicalScore, topicalTerms, createdAt, indexedAt)
-            VALUES (:uri, :cid, :did, :name, :startsAt, :endsAt, :description, :locationJson, :urisJson, :mode, :status, :topical, :topicalScore, :topicalTerms, :createdAt, :indexedAt)
+      sql: `INSERT INTO "AtEvents" (uri, cid, did, name, startsAt, sourceStartsAt, endsAt, description, locationJson, urisJson, mode, status, topical, topicalScore, topicalTerms, createdAt, indexedAt)
+            VALUES (:uri, :cid, :did, :name, :startsAt, :sourceStartsAt, :endsAt, :description, :locationJson, :urisJson, :mode, :status, :topical, :topicalScore, :topicalTerms, :createdAt, :indexedAt)
             ON CONFLICT (uri) DO UPDATE SET
               cid = excluded.cid, name = excluded.name, startsAt = excluded.startsAt,
+              sourceStartsAt = excluded.sourceStartsAt,
               endsAt = excluded.endsAt, description = excluded.description,
               locationJson = excluded.locationJson, urisJson = excluded.urisJson,
               mode = excluded.mode, status = excluded.status,
@@ -129,6 +130,7 @@ export async function indexRecord(
         uri, cid, did,
         name: event.title,
         startsAt: event.start,
+        sourceStartsAt: typeof record.startsAt === "string" ? record.startsAt.trim() : null,
         endsAt: event.end,
         description: event.description,
         locationJson: event.locations.length ? JSON.stringify(event.locations) : null,

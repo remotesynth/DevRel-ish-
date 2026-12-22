@@ -12,6 +12,7 @@ export type EventPostCandidate = {
   meetupId: string | null;
   eventUri: string | null;
   lumaUrl: string | null;
+  sourceOccurrence?: string | null;
   title: string;
   startsAt: string;
   startsAtMs: number;
