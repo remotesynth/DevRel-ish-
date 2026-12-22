@@ -213,6 +213,24 @@ curl -X PUT http://127.0.0.1:4179/snapshot/canceled
 
 The mock also serves `private`, `unavailable`, and `baseline`. Refresh after each switch to see its effect. Start each scenario from a fresh import if you want to test it independently. The app accepts this mock URL in local development.
 
+### Automatic Bluesky event posts
+
+The scheduled job can announce public DevRel(ish) listings and upcoming tech events from the community feed. It checks hourly, considers events in the next 30 days, and posts up to three per run. Each post links to the DevRel(ish) event page. The job remembers which listings it has already announced.
+
+To enable it, sign in as `@devrelish.tech` and add a password named **DevRel(ish) event posts** in [Bluesky App Passwords](https://bsky.app/settings/app-passwords). Copy the generated password while Bluesky displays it.
+
+In the Netlify project, open **Project configuration → Environment variables**. Make these values available to **Functions** in **Production**:
+
+| Variable | Value |
+| --- | --- |
+| `BLUESKY_EVENT_POSTS_DID` | `did:plc:6d3psjptpouatzj7t7sk5qrt`, the public DID for `@devrelish.tech` |
+| `BLUESKY_EVENT_POSTS_APP_PASSWORD` | The generated Bluesky app password. Mark it as a secret. |
+| `PUBLICATION_RECONCILE_SECRET` | The existing scheduler secret. If the project has no production value, generate one with `openssl rand -base64 32` and save it as a secret. |
+
+The scheduler secret is shared by event posting, ATProto publishing, and Luma refresh. Reuse the existing production value when present. The job also uses the site's existing `PUBLIC_URL`. Deploy to production to apply the settings.
+
+To pause future posts, remove `BLUESKY_EVENT_POSTS_APP_PASSWORD` from that environment and redeploy.
+
 ---
 
 ### Deploy
