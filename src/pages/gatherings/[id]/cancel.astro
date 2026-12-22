@@ -2,12 +2,14 @@
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import { db, Meetups, RSVPs, Groups, eq, and } from "astro:db";
 import { sendRsvpCancelLink } from "../../../lib/email";
+import { canViewGathering } from "../../../lib/gathering-visibility";
 
 const { id } = Astro.params;
 if (!id) return Astro.redirect("/groups");
 
 const [meetup] = await db.select().from(Meetups).where(eq(Meetups.id, id));
 if (!meetup) return Astro.redirect("/groups");
+if (!await canViewGathering(meetup)) return new Response("Event unavailable", { status: 404 });
 
 const [group] = await db.select().from(Groups).where(eq(Groups.id, meetup.groupId));
 if (!group || (group.status !== "active" && group.status !== "closed")) {

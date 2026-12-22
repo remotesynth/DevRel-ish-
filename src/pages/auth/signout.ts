@@ -10,17 +10,18 @@ export const POST: APIRoute = async ({ cookies }) => {
   if (sessionId) {
     try {
       const user = await getSessionUser(sessionId);
+      await deleteSession(sessionId);
       if (user) {
         const client = await getOAuthClient();
-        await client.revoke(user.did).catch(() => {});
+        await client.revoke(user.did);
       }
-      await deleteSession(sessionId);
     } catch (err) {
       console.error("[signout]", err);
+      await deleteSession(sessionId).catch((error) => console.error("[signout] session deletion:", error));
     }
   }
 
-  const clearCookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  const clearCookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${import.meta.env.DEV ? "" : "; Secure"}`;
   return new Response(null, {
     status: 302,
     headers: { location: "/", "set-cookie": clearCookie },

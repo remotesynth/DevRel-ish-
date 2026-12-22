@@ -1,0 +1,823 @@
+[
+  {
+    "id": "community.lexicon.calendar.event",
+    "defs": {
+      "uri": {
+        "type": "object",
+        "required": [
+          "uri"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "format": "uri"
+          },
+          "name": {
+            "type": "string",
+            "description": "The display name of the URI."
+          }
+        },
+        "description": "A URI associated with the event."
+      },
+      "main": {
+        "key": "tid",
+        "type": "record",
+        "record": {
+          "type": "object",
+          "required": [
+            "createdAt",
+            "name"
+          ],
+          "properties": {
+            "mode": {
+              "ref": "community.lexicon.calendar.event#mode",
+              "type": "ref",
+              "description": "The attendance mode of the event."
+            },
+            "name": {
+              "type": "string",
+              "description": "The name of the event."
+            },
+            "uris": {
+              "type": "array",
+              "items": {
+                "ref": "community.lexicon.calendar.event#uri",
+                "type": "ref"
+              },
+              "description": "URIs associated with the event."
+            },
+            "media": {
+              "type": "array",
+              "items": {
+                "ref": "community.lexicon.calendar.event#media",
+                "type": "ref"
+              },
+              "maxLength": 16,
+              "description": "Images associated with the event, with roles indicating their intended use."
+            },
+            "endsAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "Client-declared timestamp when the event ends."
+            },
+            "status": {
+              "ref": "community.lexicon.calendar.event#status",
+              "type": "ref",
+              "description": "The status of the event."
+            },
+            "startsAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "Client-declared timestamp when the event starts."
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "Client-declared timestamp when the event was created."
+            },
+            "locations": {
+              "type": "array",
+              "items": {
+                "refs": [
+                  "community.lexicon.calendar.event#uri",
+                  "community.lexicon.location.address",
+                  "community.lexicon.location.fsq",
+                  "community.lexicon.location.geo",
+                  "community.lexicon.location.hthree",
+                  "community.lexicon.location.place"
+                ],
+                "type": "union"
+              },
+              "description": "The locations where the event takes place."
+            },
+            "description": {
+              "type": "string",
+              "description": "The description of the event."
+            },
+            "rsvpExpected": {
+              "type": "boolean",
+              "description": "Whether a response is requested from attendees."
+            }
+          }
+        },
+        "description": "A calendar event."
+      },
+      "mode": {
+        "type": "string",
+        "default": "community.lexicon.calendar.event#inperson",
+        "description": "The mode of the event.",
+        "knownValues": [
+          "community.lexicon.calendar.event#hybrid",
+          "community.lexicon.calendar.event#inperson",
+          "community.lexicon.calendar.event#virtual"
+        ]
+      },
+      "media": {
+        "type": "object",
+        "required": [
+          "content",
+          "role"
+        ],
+        "properties": {
+          "alt": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "Alternative text describing the image for accessibility. Optional but producers should provide meaningful alternative text.",
+            "maxGraphemes": 2000
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "The intended use of the image. Suggested roles are thumbnail (a preview image, preferably square), flyer (a portrait promotional image), and header (a wide image displayed above the event). Other roles are allowed. Roles are display hints, not aspect ratio constraints; consumers should use aspect_ratio when available.",
+            "knownValues": [
+              "thumbnail",
+              "flyer",
+              "header"
+            ]
+          },
+          "content": {
+            "type": "blob",
+            "accept": [
+              "image/*"
+            ],
+            "maxSize": 10000000,
+            "description": "The image file."
+          },
+          "aspect_ratio": {
+            "ref": "community.lexicon.calendar.event#aspectRatio",
+            "type": "ref",
+            "description": "The image's width-to-height ratio. Producers should provide this when known."
+          }
+        },
+        "description": "An image associated with the event. Multiple images may have the same role."
+      },
+      "hybrid": {
+        "type": "token",
+        "description": "A hybrid event that takes place both online and offline."
+      },
+      "status": {
+        "type": "string",
+        "default": "community.lexicon.calendar.event#scheduled",
+        "description": "The status of the event.",
+        "knownValues": [
+          "community.lexicon.calendar.event#cancelled",
+          "community.lexicon.calendar.event#planned",
+          "community.lexicon.calendar.event#postponed",
+          "community.lexicon.calendar.event#rescheduled",
+          "community.lexicon.calendar.event#scheduled"
+        ]
+      },
+      "planned": {
+        "type": "token",
+        "description": "The event has been created, but not finalized."
+      },
+      "virtual": {
+        "type": "token",
+        "description": "A virtual event that takes place online."
+      },
+      "inperson": {
+        "type": "token",
+        "description": "An in-person event that takes place offline."
+      },
+      "cancelled": {
+        "type": "token",
+        "description": "The event has been cancelled."
+      },
+      "postponed": {
+        "type": "token",
+        "description": "The event has been postponed and a new start date has not been set."
+      },
+      "scheduled": {
+        "type": "token",
+        "description": "The event has been created and scheduled."
+      },
+      "aspectRatio": {
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "description": "The image's width-to-height ratio. Values may be pixel dimensions or proportional dimensions."
+      },
+      "rescheduled": {
+        "type": "token",
+        "description": "The event has been rescheduled."
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "id": "community.lexicon.calendar.rsvp",
+    "defs": {
+      "main": {
+        "key": "tid",
+        "type": "record",
+        "record": {
+          "type": "object",
+          "required": [
+            "subject",
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "default": "community.lexicon.calendar.rsvp#going",
+              "knownValues": [
+                "community.lexicon.calendar.rsvp#interested",
+                "community.lexicon.calendar.rsvp#going",
+                "community.lexicon.calendar.rsvp#notgoing"
+              ]
+            },
+            "subject": {
+              "ref": "com.atproto.repo.strongRef",
+              "type": "ref"
+            }
+          }
+        },
+        "description": "An RSVP for an event."
+      },
+      "going": {
+        "type": "token",
+        "description": "Going to the event"
+      },
+      "notgoing": {
+        "type": "token",
+        "description": "Not going to the event"
+      },
+      "interested": {
+        "type": "token",
+        "description": "Interested in the event"
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "id": "community.lexicon.location.address",
+    "defs": {
+      "main": {
+        "type": "object",
+        "required": [
+          "country"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the location."
+          },
+          "region": {
+            "type": "string",
+            "description": "The administrative region of the country. For example, a state in the USA."
+          },
+          "street": {
+            "type": "string",
+            "description": "The street address."
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 2,
+            "description": "The ISO 3166 country code. Preferably the 2-letter code."
+          },
+          "locality": {
+            "type": "string",
+            "description": "The locality of the region. For example, a city in the USA."
+          },
+          "postalCode": {
+            "type": "string",
+            "description": "The postal code of the location."
+          }
+        },
+        "description": "A physical location in the form of a street address."
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "id": "community.lexicon.location.fsq",
+    "defs": {
+      "main": {
+        "type": "object",
+        "required": [
+          "fsq_place_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the location."
+          },
+          "latitude": {
+            "type": "string"
+          },
+          "longitude": {
+            "type": "string"
+          },
+          "fsq_place_id": {
+            "type": "string",
+            "description": "The unique identifier of a Foursquare POI."
+          }
+        },
+        "description": "A physical location contained in the Foursquare Open Source Places dataset."
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "id": "community.lexicon.location.geo",
+    "defs": {
+      "main": {
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the location."
+          },
+          "altitude": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "string"
+          },
+          "longitude": {
+            "type": "string"
+          }
+        },
+        "description": "A physical location in the form of a WGS84 coordinate."
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "id": "community.lexicon.location.hthree",
+    "defs": {
+      "main": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the location."
+          },
+          "value": {
+            "type": "string",
+            "description": "The h3 encoded location."
+          }
+        },
+        "description": "A physical location in the form of a H3 encoded location."
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "id": "community.lexicon.location.place",
+    "defs": {
+      "city": {
+        "type": "token",
+        "description": "Level: a city or town. origin is the area's ID; its representative point, rounded to 2 decimals (about 1 km); within lists the broader areas."
+      },
+      "main": {
+        "type": "object",
+        "required": [
+          "name",
+          "locations"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "A finer kind within category, from an open list (so far cultural venues). Readers that do not know a value fall back to category.",
+            "knownValues": [
+              "community.lexicon.location.place#gallery",
+              "community.lexicon.location.place#museum",
+              "community.lexicon.location.place#cinema",
+              "community.lexicon.location.place#theatre",
+              "community.lexicon.location.place#musicVenue",
+              "community.lexicon.location.place#festivalSite",
+              "community.lexicon.location.place#library"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1280,
+            "description": "The place's display name when the record was written.",
+            "maxGraphemes": 128
+          },
+          "level": {
+            "type": "string",
+            "default": "community.lexicon.location.place#venue",
+            "description": "How precisely the author chose to share the place. Decides what the place carries and how far its coordinates are rounded; each level's token says how.",
+            "knownValues": [
+              "community.lexicon.location.place#venue",
+              "community.lexicon.location.place#street",
+              "community.lexicon.location.place#district",
+              "community.lexicon.location.place#city",
+              "community.lexicon.location.place#region",
+              "community.lexicon.location.place#country"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "description": "The place's identity, as in org.atgeo.place: an ATGeo URN, urn:atgeo:{dataset}:{collection}:{id}, from the dataset whose IDs last longest (foursquare.com, then openstreetmap.org, then overturemaps.org). Absent for a place without a dataset ID: a street at street level, a temporary venue."
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "A coarse kind, for map icons and filters. Not the dataset's own category. Other values are allowed.",
+            "knownValues": [
+              "community.lexicon.location.place#transit",
+              "community.lexicon.location.place#lodging",
+              "community.lexicon.location.place#foodDrink",
+              "community.lexicon.location.place#culture",
+              "community.lexicon.location.place#nature",
+              "community.lexicon.location.place#sights",
+              "community.lexicon.location.place#shopping",
+              "community.lexicon.location.place#services",
+              "community.lexicon.location.place#other"
+            ]
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "refs": [
+                "community.lexicon.location.geo",
+                "community.lexicon.location.address",
+                "community.lexicon.location.hthree"
+              ],
+              "type": "union"
+            },
+            "maxLength": 3,
+            "minLength": 1,
+            "description": "Where the place is, rounded to the level: at least one community.lexicon.location.geo point. An address carries no house number."
+          },
+          "relations": {
+            "ref": "#relations",
+            "type": "ref"
+          }
+        },
+        "description": "A place a record is about: its identity in a place dataset, plus what readers need to show it, put it on a map and group records by it, at the precision the author chose to share. A subset of an ATGeo place (org.atgeo.place) with the same field names. Embed it in any record about a place: a check-in, a visit, a venue, an event location. Never the device's own position."
+      },
+      "other": {
+        "type": "token",
+        "description": "Category: anything else."
+      },
+      "venue": {
+        "type": "token",
+        "description": "Level: a venue, such as a café, shop, museum, park or station. origin is its dataset ID (absent for a temporary venue); its own point, rounded to 5 decimals (about 1 m); within lists all the areas it lies in."
+      },
+      "cinema": {
+        "type": "token",
+        "description": "Kind (category culture): a cinema."
+      },
+      "museum": {
+        "type": "token",
+        "description": "Kind (category culture): a museum."
+      },
+      "nature": {
+        "type": "token",
+        "description": "Category: parks, gardens, beaches, lakes, forests, mountains and trails."
+      },
+      "region": {
+        "type": "token",
+        "description": "Level: a region, state or province. origin is the area's ID; its representative point, rounded to 1 decimal; within lists the country."
+      },
+      "sights": {
+        "type": "token",
+        "description": "Category: landmarks, monuments, memorials, historic and religious buildings, viewpoints and public art."
+      },
+      "street": {
+        "type": "token",
+        "description": "Level: a street. No origin; a point on the street, not the author's own position, rounded to 4 decimals (about 10 m); an address with street, locality and country, never a house number."
+      },
+      "country": {
+        "type": "token",
+        "description": "Level: a country. origin is the country's ID; its representative point, rounded to 1 decimal."
+      },
+      "culture": {
+        "type": "token",
+        "description": "Category: museums, galleries, theatres, cinemas, concert and event venues, stadiums, zoos."
+      },
+      "gallery": {
+        "type": "token",
+        "description": "Kind (category culture): an art gallery or exhibition space."
+      },
+      "library": {
+        "type": "token",
+        "description": "Kind (category culture): a library."
+      },
+      "lodging": {
+        "type": "token",
+        "description": "Category: hotels, hostels, guest houses, holiday rentals and campsites."
+      },
+      "theatre": {
+        "type": "token",
+        "description": "Kind (category culture): a theatre, opera house or other stage for performances."
+      },
+      "transit": {
+        "type": "token",
+        "description": "Category: stations, airports, ferry terminals and other transport hubs."
+      },
+      "district": {
+        "type": "token",
+        "description": "Level: a district or neighbourhood. origin is the area's ID; its representative point, rounded to 3 decimals (about 100 m); within lists the broader areas."
+      },
+      "relation": {
+        "type": "object",
+        "required": [
+          "uri"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "description": "The related place's identity, preferably an ATGeo URN."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1280,
+            "maxGraphemes": 128
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The related place's type in its dataset's own vocabulary, e.g. an Overture division subtype."
+          }
+        },
+        "description": "A reference to a related place, as org.atgeo.place's relation."
+      },
+      "services": {
+        "type": "token",
+        "description": "Category: offices, health care, schools, banks, government, repairs and parking."
+      },
+      "shopping": {
+        "type": "token",
+        "description": "Category: shops, markets and malls."
+      },
+      "foodDrink": {
+        "type": "token",
+        "description": "Category: restaurants, cafés, bars, pubs, bakeries and night clubs."
+      },
+      "relations": {
+        "type": "object",
+        "properties": {
+          "sameAs": {
+            "type": "array",
+            "items": {
+              "ref": "#relation",
+              "type": "ref"
+            },
+            "maxLength": 6,
+            "description": "The same place's IDs in other datasets, so readers can group records whose origins differ."
+          },
+          "within": {
+            "type": "array",
+            "items": {
+              "ref": "#relation",
+              "type": "ref"
+            },
+            "maxLength": 8,
+            "description": "Places that contain this one, broadest first: areas (country, region, city, district), or the building a hall or cinema is in."
+          }
+        },
+        "description": "Related places, as in org.atgeo.place."
+      },
+      "musicVenue": {
+        "type": "token",
+        "description": "Kind (category culture): a concert hall, club or other venue for live music."
+      },
+      "festivalSite": {
+        "type": "token",
+        "description": "Kind (category culture): a festival's grounds, or a stage or tent at one."
+      }
+    },
+    "lexicon": 1
+  },
+  {
+    "lexicon": 1,
+    "id": "app.bsky.feed.post",
+    "defs": {
+      "main": {
+        "type": "record",
+        "key": "tid",
+        "record": {
+          "type": "object",
+          "required": [
+            "text",
+            "createdAt"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 3000,
+              "maxGraphemes": 300
+            },
+            "entities": {
+              "type": "array",
+              "description": "Deprecated: replaced by app.bsky.richtext.facet.",
+              "items": {
+                "type": "ref",
+                "ref": "#entity"
+              }
+            },
+            "facets": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.bsky.richtext.facet"
+              }
+            },
+            "reply": {
+              "type": "ref",
+              "ref": "#replyRef"
+            },
+            "embed": {
+              "type": "union",
+              "refs": [
+                "app.bsky.embed.images",
+                "app.bsky.embed.external",
+                "app.bsky.embed.record",
+                "app.bsky.embed.recordWithMedia"
+              ]
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "datetime"
+            }
+          }
+        }
+      },
+      "replyRef": {
+        "type": "object",
+        "required": [
+          "root",
+          "parent"
+        ],
+        "properties": {
+          "root": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          },
+          "parent": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          }
+        }
+      },
+      "entity": {
+        "type": "object",
+        "description": "Deprecated: use facets instead.",
+        "required": [
+          "index",
+          "type",
+          "value"
+        ],
+        "properties": {
+          "index": {
+            "type": "ref",
+            "ref": "#textSlice"
+          },
+          "type": {
+            "type": "string",
+            "description": "Expected values are 'mention' and 'link'."
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "textSlice": {
+        "type": "object",
+        "description": "Deprecated. Use app.bsky.richtext instead -- A text segment. Start is inclusive, end is exclusive. Indices are for utf16-encoded strings.",
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "lexicon": 1,
+    "id": "app.bsky.richtext.facet",
+    "defs": {
+      "main": {
+        "type": "object",
+        "required": [
+          "index",
+          "features"
+        ],
+        "properties": {
+          "index": {
+            "type": "ref",
+            "ref": "#byteSlice"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "union",
+              "refs": [
+                "#mention",
+                "#link"
+              ]
+            }
+          }
+        }
+      },
+      "mention": {
+        "type": "object",
+        "description": "A facet feature for actor mentions.",
+        "required": [
+          "did"
+        ],
+        "properties": {
+          "did": {
+            "type": "string",
+            "format": "did"
+          }
+        }
+      },
+      "link": {
+        "type": "object",
+        "description": "A facet feature for links.",
+        "required": [
+          "uri"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "byteSlice": {
+        "type": "object",
+        "description": "A text segment. Start is inclusive, end is exclusive. Indices are for utf8-encoded strings.",
+        "required": [
+          "byteStart",
+          "byteEnd"
+        ],
+        "properties": {
+          "byteStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "byteEnd": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "lexicon": 1,
+    "id": "com.atproto.repo.strongRef",
+    "description": "A URI with a content-hash fingerprint.",
+    "defs": {
+      "main": {
+        "type": "object",
+        "required": [
+          "uri",
+          "cid"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "format": "at-uri"
+          },
+          "cid": {
+            "type": "string",
+            "format": "cid"
+          }
+        }
+      }
+    }
+  }
+]

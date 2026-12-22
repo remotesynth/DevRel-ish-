@@ -5,13 +5,16 @@ import { db, Meetups, RSVPs, AtRsvps, Groups, GatheringSpeakers, GatheringSessio
 import { asc, inArray } from "astro:db";
 import { formatDate, formatTime, spotsLeft, generateId, googleCalendarUrl, osmUrl, groupUrl, isOnline } from "../../../lib/utils";
 import { renderMarkdown } from "../../../lib/markdown";
-import { createHash } from "node:crypto";
-import { getPdsSession, pdsCreate } from "../../../lib/atproto-pds";
-import { RSVP_NSID, RsvpStatus } from "../../../lib/atproto-records";
+import { getPersonalWriteAccess } from "../../../lib/atproto-pds";
+import { RSVP_NSID } from "../../../lib/atproto-records";
+import { publishGoingRsvp } from "../../../lib/atproto-rsvp";
 import { networkGoingCount } from "../../../lib/rsvp-capacity";
 import { reserveLocalRsvp } from "../../../lib/rsvp-reservation";
 import { isGoing } from "../../../lib/at-events";
 import { isAllDayDate, lumaEventInstant } from "../../../lib/luma-schedule";
+import { canViewGathering } from "../../../lib/gathering-visibility";
+import { eventReportPath } from "../../../lib/community-event-moderation";
+import { accountLabel } from "../../../lib/atproto-profile";
 
 const { id } = Astro.params;
 
@@ -19,6 +22,7 @@ if (!id) return Astro.redirect("/groups");
 
 const [meetup] = await db.select().from(Meetups).where(eq(Meetups.id, id));
 if (!meetup) return Astro.redirect("/groups");
+if (!await canViewGathering(meetup)) return new Response("Event unavailable", { status: 404 });
 
 const [group] = await db.select().from(Groups).where(eq(Groups.id, meetup.groupId));
 if (!group || (group.status !== "active" && group.status !== "closed")) {
@@ -31,7 +35,9 @@ const lumaUrl = meetup.lumaUrl;
 const lumaAllDay = isAllDayDate(meetup.lumaStartsAt);
 const lumaTimeZone = meetup.lumaTimeZone ?? group.timezone;
 const lumaEnd = meetup.lumaEndsAt ?? meetup.lumaStartsAt;
-const isPast = lumaEnd ? Date.parse(lumaEventInstant(lumaEnd, lumaTimeZone)) <= Date.now() : meetup.date < new Date();
+const adoptedEnd = meetup.adopted ? meetup.atSourceEndsAt ?? meetup.date.toISOString() : null;
+const isPast = adoptedEnd ? Date.parse(adoptedEnd) <= Date.now()
+  : lumaEnd ? Date.parse(lumaEventInstant(lumaEnd, lumaTimeZone)) <= Date.now() : meetup.date < new Date();
 
 type FormResult =
   | { type: "success"; name: string; email: string; cancelToken: string }
@@ -53,22 +59,14 @@ if (Astro.request.method === "POST") {
       result = { type: "error", message: "You must be logged in to RSVP with your ATProto account." };
     } else if (!meetup.atEventUri || !meetup.atEventCid) {
       result = { type: "error", message: "This event is not yet published to the ATProto network." };
-    } else if (isGroupClosed || isMeetupCanceled || meetup.date < new Date()) {
+    } else if (isGroupClosed || isMeetupCanceled || isPast) {
       result = { type: "error", message: "RSVPs are not available for this event." };
     } else {
       try {
-        const session = await getPdsSession(Astro.locals.user.did);
-        if (!session) throw new Error("no PDS session");
-        const rsvpRkey = createHash("sha256")
-          .update(meetup.atEventUri!)
-          .digest("hex")
-          .slice(0, 13);
-        await pdsCreate(session, RSVP_NSID, {
-          subject: { uri: meetup.atEventUri, cid: meetup.atEventCid },
-          status: RsvpStatus.going,
-          createdAt: new Date().toISOString(),
-        }, rsvpRkey);
-        result = { type: "atproto-success", handle: Astro.locals.user.handle };
+        const { session, consent } = await getPersonalWriteAccess(Astro.locals.user.did, RSVP_NSID, Astro.url.pathname);
+        if (consent !== null) return Astro.redirect(consent, 303);
+        await publishGoingRsvp(session, { uri: meetup.atEventUri, cid: meetup.atEventCid });
+        result = { type: "atproto-success", handle: accountLabel(Astro.locals.user) };
       } catch (err) {
         console.error("[rsvp/atproto] PDS write failed:", err);
         result = { type: "error", message: "Could not post your RSVP to ATProto. Please try again." };
@@ -97,7 +95,7 @@ if (Astro.request.method === "POST") {
       result = { type: "error", message: "This group is no longer accepting RSVPs." };
     } else if (isMeetupCanceled) {
       result = { type: "error", message: "This gathering has been cancelled." };
-    } else if (meetup.date < new Date()) {
+    } else if (isPast) {
       result = { type: "error", message: "This gathering has already passed." };
     } else {
       const networkGoing = await networkGoingCount(meetup.atEventUri);
@@ -139,7 +137,7 @@ const gcalUrl = googleCalendarUrl({
   date: meetup.date,
   time: meetup.time,
   endTime: meetup.endTime,
-  timeZone: group.timezone,
+  timeZone: meetup.adopted ? "UTC" : group.timezone,
   venue: meetup.venue,
   address: meetup.address,
   description: `${meetup.description}\n\nHosted by ${group.name}`,
@@ -216,7 +214,9 @@ const descriptionHtml = renderMarkdown(meetup.description);
 
 <BaseLayout
   title={meetup.title}
-  description={`Join ${meetup.title} hosted by ${group.name} on ${formatDate(meetup.date)}${meetup.venue ? ` at ${meetup.venue}` : online ? " online" : ""}${meetup.venue && meetup.city ? `, ${meetup.city}` : ""}. ${lumaUrl ? "Registration is on Luma." : "RSVP to secure your spot."}`}
+  ogImage={`/api/preview.png?${new URLSearchParams({ gathering: meetup.id })}`}
+  ogImageAlt={`${meetup.title} · ${formatDate(meetup.date)}`}
+  description={`Join ${meetup.title} ${meetup.adopted ? "listed by" : "hosted by"} ${group.name} on ${formatDate(meetup.date)}${meetup.venue ? ` at ${meetup.venue}` : online ? " online" : ""}${meetup.venue && meetup.city ? `, ${meetup.city}` : ""}. ${lumaUrl ? "Registration is on Luma." : "RSVP to secure your spot."}`}
 >
   <section class="event-page">
     <div class="container">
@@ -228,6 +228,8 @@ const descriptionHtml = renderMarkdown(meetup.description);
           <a href={groupUrl(group)}>{group.name}</a>
         </div>
         <h1 class="event-title">{meetup.title}</h1>
+        {meetup.atSourceUrl && <a href={meetup.atSourceUrl} rel="noopener noreferrer">Original event listing</a>}
+        {meetup.adopted && meetup.atEventUri && <a class="btn btn-ghost btn-sm" href={eventReportPath(meetup.atEventUri)}>Report event</a>}
         {meetup.eventContext && <p class="event-context">{meetup.eventContext}</p>}
       </div>
 
@@ -244,7 +246,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
                 {speakers.map((s) => (
                   <div class="pub-speaker-card">
                     {s.speakerImageUrl ? (
-                      <img src={s.speakerImageUrl} alt={s.speakerName} class="pub-speaker-photo" width={64} height={64} loading="lazy" />
+                      <img src={s.speakerImageUrl} alt={s.speakerImageAlt ?? ""} class="pub-speaker-photo" width={64} height={64} loading="lazy" />
                     ) : (
                       <div class="pub-speaker-placeholder" aria-hidden="true">{s.speakerName.charAt(0).toUpperCase()}</div>
                     )}
@@ -286,7 +288,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
                         {s.speakers.map((sp) => sp && (
                           <div class="pub-session-speaker">
                             {sp.speakerImageUrl ? (
-                              <img src={sp.speakerImageUrl} alt={sp.speakerName} class="pub-session-avatar" width={28} height={28} loading="lazy" />
+                              <img src={sp.speakerImageUrl} alt="" class="pub-session-avatar" width={28} height={28} loading="lazy" />
                             ) : (
                               <div class="pub-session-avatar-placeholder" aria-hidden="true">{sp.speakerName.charAt(0)}</div>
                             )}
@@ -317,7 +319,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
             </div>
             <div class="meetup-detail-row">
               <span class="detail-label">Time</span>
-              <span>{lumaAllDay ? "All day" : `${formatTime(meetup.time)}${lumaUrl ? ` (${lumaTimeZone})` : ""}`}</span>
+              <span>{lumaAllDay ? "All day" : `${formatTime(meetup.time)}${meetup.adopted ? " (UTC)" : lumaUrl ? ` (${lumaTimeZone})` : ""}`}</span>
             </div>
             <div class="meetup-detail-row">
               <span class="detail-label">Where</span>
@@ -331,7 +333,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
                 )}
                 {meetup.address && <div class="address">{meetup.address}</div>}
                 {online && meetup.venue && <div class="address">Also streaming online</div>}
-                {online && !lumaUrl && (
+                {online && !lumaUrl && (!meetup.adopted || meetup.joinUrl) && (
                   showJoinLink ? (
                     <a href={meetup.joinUrl} class="join-link" target="_blank" rel="noopener noreferrer">
                       Join the gathering →
@@ -362,7 +364,7 @@ const descriptionHtml = renderMarkdown(meetup.description);
               <div class="success-state">
                 <div class="success-icon" aria-hidden="true">◎</div>
                 <h2>RSVP'd on ATProto!</h2>
-                <p>Your RSVP was posted to the ATProto network as <strong>@{result.handle}</strong>.</p>
+                <p>Your RSVP was posted to the ATProto network as <strong>{result.handle}</strong>.</p>
 
                 <div class="calendar-section">
                   <p class="calendar-label">Add to your calendar:</p>
@@ -476,12 +478,15 @@ const descriptionHtml = renderMarkdown(meetup.description);
                   <>
                     {Astro.locals.user && meetup.atEventUri && meetup.atEventCid && !isPast && (
                       <div class="atproto-rsvp-box">
-                        <p class="atproto-rsvp-label">Signed in as <strong>@{Astro.locals.user.handle}</strong> — RSVP with your account:</p>
+                        {Astro.url.searchParams.get("consent") === "failed" && (
+                          <p role="alert">RSVP access was not granted. Try again or register by email below.</p>
+                        )}
+                        <p class="atproto-rsvp-label">Signed in as <strong>{accountLabel(Astro.locals.user)}</strong></p>
                         <form method="POST">
                           <input type="hidden" name="_atproto" value="1" />
                           <button type="submit" class="btn btn-atproto" style="width: 100%; justify-content: center;">
                             <span class="btn-atproto-mark" aria-hidden="true">◎</span>
-                            One-click RSVP →
+                            RSVP with AT Protocol →
                           </button>
                         </form>
                         <p class="atproto-rsvp-hint">Your RSVP is written to your own PDS — portable, readable by any Atmosphere app, and no email needed.</p>
@@ -490,7 +495,8 @@ const descriptionHtml = renderMarkdown(meetup.description);
                     )}
                     {!Astro.locals.user && (
                       <p class="rsvp-no-account">
-                        No account? No problem — you don't need one to attend.
+                        {meetup.atEventUri && meetup.atEventCid && !isPast && <><a href={`/auth/login?redirect=${encodeURIComponent(Astro.url.pathname)}`}>Sign in to RSVP with AT Protocol</a> or </>}
+                        register by email below.
                       </p>
                     )}
                     <h2 class="rsvp-cta-heading">Count me in!</h2>

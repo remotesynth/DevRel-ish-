@@ -5,6 +5,7 @@
 // with it. These helpers use the protocol's own mechanisms instead.
 
 import type { PdsSession } from "./atproto-pds";
+import { isValidHandle } from "@atproto/syntax";
 import { safeExternalHttpsUrl } from "./safe-external-url";
 
 const TIMEOUT_MS = 4_000;
@@ -78,8 +79,12 @@ export async function resolveHandleFromDid(did: string): Promise<string> {
   if (!doc) return did;
 
   // alsoKnownAs entries are "at://" URIs: "at://alice.example.com"
-  const aka: string = (doc.alsoKnownAs as string[] | undefined)?.[0] ?? "";
-  return aka.startsWith("at://") ? aka.slice("at://".length) : did;
+  const aliases: unknown[] = Array.isArray(doc.alsoKnownAs) ? doc.alsoKnownAs : [];
+  const handle = aliases
+    .filter((value): value is string => typeof value === "string" && value.startsWith("at://"))
+    .map((value) => value.slice("at://".length))
+    .find((value) => isValidHandle(value) && !value.endsWith(".invalid"));
+  return handle ?? did;
 }
 
 /**
@@ -90,10 +95,10 @@ export async function resolvePdsEndpoint(did: string): Promise<string | null> {
   const doc = await fetchDidDocument(did);
   if (!doc) return null;
 
-  const services = (doc.service as Array<Record<string, unknown>> | undefined) ?? [];
+  const services = Array.isArray(doc.service) ? doc.service as Array<Record<string, unknown> | null> : [];
   const pds = services.find(
     (s) =>
-      typeof s.id === "string" &&
+      typeof s?.id === "string" &&
       (s.id === "#atproto_pds" || s.id.endsWith("#atproto_pds"))
   );
   const endpoint = pds?.serviceEndpoint;
@@ -102,21 +107,22 @@ export async function resolvePdsEndpoint(did: string): Promise<string | null> {
   return safe?.toString().replace(/\/$/, "") ?? null;
 }
 
-async function fetchDidDocument(did: string): Promise<Record<string, unknown> | null> {
-  let url: string;
-
-  if (did.startsWith("did:plc:")) {
-    url = `https://plc.directory/${did}`;
-  } else if (did.startsWith("did:web:")) {
-    // did:web:example.com → https://example.com/.well-known/did.json
-    // did:web:example.com:path → https://example.com/path/did.json
-    const suffix = did.slice("did:web:".length).replaceAll(":", "/");
-    url = suffix.includes("/")
-      ? `https://${suffix}/did.json`
-      : `https://${suffix}/.well-known/did.json`;
-  } else {
+export function didDocumentUrl(did: string): string | null {
+  if (did.startsWith("did:plc:")) return `https://plc.directory/${did}`;
+  if (!did.startsWith("did:web:")) return null;
+  const [encodedAuthority, ...path] = did.slice("did:web:".length).split(":");
+  try {
+    const authority = decodeURIComponent(encodedAuthority);
+    if (!authority || /[/?#@\\]/.test(authority) || path.some((segment) => !segment || /[/#?\\]/.test(segment))) return null;
+    return `https://${authority}/${path.length ? path.join("/") : ".well-known"}/did.json`;
+  } catch {
     return null;
   }
+}
+
+async function fetchDidDocument(did: string): Promise<Record<string, unknown> | null> {
+  const url = didDocumentUrl(did);
+  if (!url) return null;
 
   try {
     const safe = await safeExternalHttpsUrl(url);

@@ -56,11 +56,18 @@ export function parseUris(urisJson: string | null | undefined): DisplayUri[] {
       uri: typeof u.uri === "string" ? u.uri : "",
       name: typeof u.name === "string" ? u.name : undefined,
     }))
-    .filter((u) => u.uri.startsWith("http"));
+    .filter(({ uri }) => {
+      try {
+        const link = new URL(uri);
+        return (link.protocol === "https:" || link.protocol === "http:") && !link.username && !link.password;
+      } catch {
+        return false;
+      }
+    });
 }
 
 export function isCancelled(status: string | null | undefined): boolean {
-  return status === EventStatus.cancelled;
+  return status === EventStatus.cancelled || status === "cancelled" || status === "canceled";
 }
 
 /**

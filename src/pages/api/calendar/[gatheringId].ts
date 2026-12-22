@@ -3,6 +3,7 @@ import { db, Meetups, Groups } from "astro:db";
 import { eq } from "astro:db";
 import { eventEnd } from "../../../lib/utils";
 import { isAllDayDate } from "../../../lib/luma-schedule";
+import { canViewGathering } from "../../../lib/gathering-visibility";
 
 export const prerender = false;
 
@@ -11,7 +12,7 @@ export const GET: APIRoute = async ({ params, url }) => {
   if (!gatheringId) return new Response("Not found", { status: 404 });
 
   const [meetup] = await db.select().from(Meetups).where(eq(Meetups.id, gatheringId));
-  if (!meetup) return new Response("Not found", { status: 404 });
+  if (!meetup || !await canViewGathering(meetup)) return new Response("Not found", { status: 404 });
 
   const [group] = await db.select().from(Groups).where(eq(Groups.id, meetup.groupId));
   if (!group || group.status !== "active") return new Response("Not found", { status: 404 });
@@ -79,7 +80,7 @@ function buildICS(
       const utc = new Date(sourceDate).toISOString().replace(/[-:]|\.\d{3}/g, "");
       return `${key}:${utc}`;
     }
-    if (meetup.lumaUrl) return null;
+    if (meetup.lumaUrl || meetup.adopted) return null;
     return `${key};TZID=${group.timezone}:${floatingDT(fallbackDate, fallbackTime)}`;
   }
 
@@ -87,7 +88,7 @@ function buildICS(
   // the file — attendees get it on the gathering page instead.
   const location = [meetup.venue, meetup.address].filter(Boolean).join(", ") || (meetup.lumaUrl ? "See Luma" : "Online");
   const eventUrl = meetup.lumaUrl ?? `${origin}/gatherings/${meetup.id}/rsvp`;
-  const description = `${meetup.description}\n\nHosted by ${group.name}\nMore info: ${eventUrl}`;
+  const description = `${meetup.description}\n\n${meetup.adopted ? "Listed by" : "Hosted by"} ${group.name}\nMore info: ${eventUrl}`;
 
   const lines = [
     "BEGIN:VCALENDAR",
@@ -95,10 +96,11 @@ function buildICS(
     "PRODID:-//DevRel(ish)//devrelish.tech//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    `X-WR-TIMEZONE:${meetup.lumaTimeZone ?? group.timezone}`,
+    `X-WR-TIMEZONE:${meetup.adopted ? "UTC" : meetup.lumaTimeZone ?? group.timezone}`,
     "BEGIN:VEVENT",
-    dateProperty("DTSTART", meetup.lumaStartsAt, meetup.date, meetup.time),
-    dateProperty("DTEND", meetup.lumaEndsAt, end.date, end.time),
+    dateProperty("DTSTART", meetup.adopted ? meetup.date.toISOString() : meetup.lumaStartsAt, meetup.date, meetup.time),
+    dateProperty("DTEND", meetup.adopted ? meetup.atSourceEndsAt : meetup.lumaEndsAt, end.date, end.time),
+    meetup.status === "canceled" ? "STATUS:CANCELLED" : null,
     `SUMMARY:${escapeICS(meetup.title)}`,
     `DESCRIPTION:${escapeICS(description)}`,
     `LOCATION:${escapeICS(location)}`,

@@ -9,12 +9,16 @@
  * maps to a page mechanically.
  */
 import BaseLayout from "../../../layouts/BaseLayout.astro";
-import { db, AtEvents, AtRsvps, AtEventMeta, AtGroups, Meetups, count, eq } from "astro:db";
-import { formatAtUri, getRecord } from "../../../lib/atproto-repo";
+import { db, AtInactiveRepos, AtRsvps, AtEventMeta, AtGroups, Meetups, count, eq } from "astro:db";
+import { canViewGathering } from "../../../lib/gathering-visibility";
+import { eventModerationUri, eventReportPath } from "../../../lib/community-event-moderation";
+import { accountLabel } from "../../../lib/atproto-profile";
+import { formatAtUri } from "../../../lib/atproto-repo";
 import { EVENT_NSID } from "../../../lib/atproto-records";
 import { isCancelled, parseLocations, parseUris, sourceAppName } from "../../../lib/at-events";
 import { resolveHandleFromDid } from "../../../lib/atproto-identity";
 import { renderMarkdown } from "../../../lib/markdown";
+import { readPublicCommunityEvent } from "../../../lib/public-community-event";
 
 // Links here use the bare DID, but tolerate a percent-encoded one — Astro leaves
 // route params encoded, so an encoded link would otherwise silently 404.
@@ -31,57 +35,19 @@ function safeDecode(value: string): string {
   }
 }
 
-const uri = formatAtUri({ did, collection: EVENT_NSID, rkey });
+const uri = eventModerationUri(formatAtUri({ did, collection: EVENT_NSID, rkey }));
+if (!uri) return new Response("Event unavailable", { status: 404 });
 
 // If this event was created here, its own page is the canonical one.
-const [localMeetup] = await db.select({ id: Meetups.id }).from(Meetups).where(eq(Meetups.atEventUri, uri));
-if (localMeetup) return Astro.redirect(`/gatherings/${localMeetup.id}/rsvp`, 301);
-
-// Prefer the index; fall back to reading the record straight from its own PDS.
-// The indexer only sees records created after it started, so anything older is
-// only reachable this way.
-const [indexed] = await db.select().from(AtEvents).where(eq(AtEvents.uri, uri));
-
-let event: {
-  name: string;
-  description: string | null;
-  startsAt: string;
-  endsAt: string | null;
-  locationJson: string | null;
-  urisJson: string | null;
-  status: string | null;
-} | null = indexed
-  ? {
-      name: indexed.name,
-      description: indexed.description,
-      startsAt: indexed.startsAt,
-      endsAt: indexed.endsAt,
-      locationJson: indexed.locationJson,
-      urisJson: indexed.urisJson,
-      status: indexed.status,
-    }
-  : null;
-
-let liveFetched = false;
-if (!event) {
-  const record = await getRecord<Record<string, unknown>>(uri);
-  if (record) {
-    liveFetched = true;
-    const v = record.value;
-    const str = (x: unknown) => (typeof x === "string" ? x : null);
-    event = {
-      name: str(v.name) ?? "Untitled event",
-      description: str(v.description),
-      startsAt: str(v.startsAt) ?? "",
-      endsAt: str(v.endsAt),
-      locationJson: v.locations != null ? JSON.stringify(v.locations) : null,
-      urisJson: v.uris != null ? JSON.stringify(v.uris) : null,
-      status: str(v.status),
-    };
-  }
+const [localMeetup] = await db.select().from(Meetups).where(eq(Meetups.atEventUri, uri));
+if (localMeetup) {
+  const [inactive] = await db.select().from(AtInactiveRepos).where(eq(AtInactiveRepos.did, did));
+  if (inactive || !await canViewGathering(localMeetup)) return new Response("Event unavailable", { status: 404 });
+  return Astro.redirect(`/gatherings/${localMeetup.id}/rsvp`, localMeetup.adopted ? 302 : 301);
 }
 
-if (!event) return Astro.redirect("/404");
+const event = await readPublicCommunityEvent(uri);
+if (!event) return new Response("Event unavailable", { status: 404 });
 
 // A DevRel(ish) group may have claimed this event via tech.devrelish.event.meta.
 const [meta] = await db
@@ -102,16 +68,16 @@ const cancelled = isCancelled(event.status);
 const source = sourceAppName(uris);
 const organizerHandle = await resolveHandleFromDid(did).catch(() => did);
 
-const start = new Date(event.startsAt);
+const start = new Date(event.startsAt ?? "");
 const startValid = !isNaN(start.getTime());
 const end = event.endsAt ? new Date(event.endsAt) : null;
 const endValid = end !== null && !isNaN(end.getTime());
 const isPast = startValid && start < new Date();
 
 const fmtDate = new Intl.DateTimeFormat("en-US", {
-  weekday: "long", month: "long", day: "numeric", year: "numeric",
+  weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
 });
-const fmtTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+const fmtTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" });
 
 const placeLines = locations.map((l) => [l.name, l.city, l.country].filter(Boolean).join(", ")).filter(Boolean);
 const primaryLink = uris[0] ?? null;
@@ -119,6 +85,8 @@ const primaryLink = uris[0] ?? null;
 
 <BaseLayout
   title={event.name}
+  ogImage={`/api/preview.png?${new URLSearchParams({ event: uri })}`}
+  ogImageAlt={startValid ? `${event.name} · ${fmtDate.format(start)}` : event.name}
   description={(event.description ?? "").slice(0, 200) || `An event on the AT Protocol network.`}
 >
   <section class="at-detail">
@@ -139,7 +107,7 @@ const primaryLink = uris[0] ?? null;
             <span class="at-fact-label">When</span>
             <span>
               {fmtDate.format(start)} · {fmtTime.format(start)}
-              {endValid && ` – ${fmtTime.format(end!)}`}
+              {endValid && ` – ${fmtTime.format(end!)}`} UTC
             </span>
           </div>
         )}
@@ -151,7 +119,7 @@ const primaryLink = uris[0] ?? null;
         )}
         <div class="at-fact">
           <span class="at-fact-label">Organizer</span>
-          <span>@{organizerHandle}{meta?.groupName ? ` · ${meta.groupName}` : ""}</span>
+          <span>{accountLabel({ handle: organizerHandle })}{meta?.groupName ? ` · ${meta.groupName}` : ""}</span>
         </div>
         {rsvpCount > 0 && (
           <div class="at-fact">
@@ -181,6 +149,7 @@ const primaryLink = uris[0] ?? null;
             {u.name ?? new URL(u.uri).hostname} ↗
           </a>
         ))}
+        <a href={eventReportPath(uri)} class="btn btn-ghost btn-sm">Report event</a>
       </div>
 
       <p class="at-provenance">
@@ -188,7 +157,7 @@ const primaryLink = uris[0] ?? null;
         <code>community.lexicon.calendar.event</code> record on
         <strong>@{organizerHandle}</strong>'s own PDS, shown here because
         DevRel(ish) reads the same open schema{source ? ` as ${source}` : ""}.
-        {liveFetched && " Read live from the source, not from our index."}
+        {event.liveFetched && " Read live from the source, not from our index."}
       </p>
       <p class="at-uri"><code>{uri}</code></p>
     </div>

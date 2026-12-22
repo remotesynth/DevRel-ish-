@@ -7,12 +7,14 @@ import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { l } from "@atproto/lex-schema";
+import { TID } from "@atproto/common-web";
 import { SpaceReader, delegationTokenProviderFor } from "@atproto/lex-space";
 import {
   NodeOAuthClient, buildAtprotoLoopbackClientMetadata, createDidResolver, requestLocalLock,
 } from "@atproto/oauth-client-node";
-import { buildCalendarEvent, EVENT_NSID } from "../src/lib/atproto-records.ts";
+import { buildCalendarEvent, EVENT_NSID, RSVP_NSID, RsvpStatus } from "../src/lib/atproto-records.ts";
 import { pdsPut } from "../src/lib/atproto-repo.ts";
+import { personalWriteScope, SIGN_IN_SCOPE } from "../src/lib/oauth-scopes.ts";
 
 const HOST = "http://localhost:2600";
 const HOST_DID = "did:web:localhost%3A2600";
@@ -135,8 +137,8 @@ async function approveGroup(world, client, group, person) {
 
 // Drive the disposable PDS's sign-in and consent endpoints as a browser would.
 // The pilot uses fresh synthetic accounts and a loopback client throughout.
-async function signInToFixturePds(world, client, person) {
-  const consent = await client.oauth.authorize(person.did, { scope: PARTICIPATE_SCOPE });
+async function signInToFixturePds(world, client, person, scope = PARTICIPATE_SCOPE) {
+  const consent = await client.oauth.authorize(person.did, { scope });
   const origin = localOrigin(consent.href);
   assert.equal(origin, localOrigin(world.pds));
   const cookies = new Map();
@@ -229,7 +231,7 @@ async function run() {
   }), "Confirm membership from Bob's PDS");
   assert.equal(confirmation.uri, `${members}/${bob.did}/${CONFIRMATION}/self`);
   console.log("PASS: second account joins and confirms membership from its own PDS");
-  const rkey = `gathering-${crypto.randomUUID()}`;
+  const rkey = TID.nextStr();
   const event = buildCalendarEvent({
     name: "DevRelish group host pilot", description: "An event in the disposable local network.",
     createdAt, startsAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -284,6 +286,20 @@ async function run() {
   const updatedCopy = await repoRecord(group, EVENT_NSID, rkey);
   assert.equal(updatedCopy.value.description, "Updated by the incoming organizer.");
   console.log("PASS: a removed organizer loses publication access and the incoming organizer updates the same event URI");
+
+  const scope = personalWriteScope(RSVP_NSID);
+  const attendeeClient = oauthClient(world, scope);
+  const identitySession = await signInToFixturePds(world, attendeeClient, alice, SIGN_IN_SCOPE);
+  assert.equal((await identitySession.getTokenInfo(false)).scope, SIGN_IN_SCOPE);
+  const rsvpUri = `at://${alice.did}/${RSVP_NSID}/${TID.nextStr()}`;
+  const rsvp = { subject: { uri: updated.uri, cid: updated.cid }, status: RsvpStatus.going, createdAt };
+  await assert.rejects(() => pdsPut(identitySession, rsvpUri, rsvp));
+  const rsvpSession = await signInToFixturePds(world, attendeeClient, alice, scope);
+  const published = await pdsPut(rsvpSession, rsvpUri, rsvp);
+  assert.equal(published.uri, rsvpUri);
+  await attendeeClient.oauth.revoke(alice.did);
+  await assert.rejects(() => attendeeClient.oauth.restore(alice.did));
+  console.log("PASS: identity-only sign-in, consent for a real RSVP write, and session revocation");
 }
 try {
   await run();

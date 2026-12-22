@@ -54,6 +54,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               If you do sign in, DevRel(ish) uses AT Protocol OAuth, so any account in the Atmosphere works:
               Bluesky, a community-run server, or a PDS you host yourself. There's no separate password.
               Your handle and identity come from your own Personal Data Server (PDS), so they're yours regardless of what apps you use.
+              Signing in confirms your identity. Your provider asks for separate permission when you choose to publish an RSVP or a membership.
             </p>
           </div>
         </div>
@@ -67,6 +68,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               This writes a membership record directly to your AT Protocol PDS. Your membership lives in your
               own account, not ours, and it is readable by any compatible app. DevRel(ish) indexes public
               records to make discovery work; deleting the record from your PDS removes the public membership.
+              On your first join, approve membership access at your provider, then click <strong>Join on ATProto</strong> again.
             </p>
             <p>Connected Atmosphere Groups manage membership on their group host. Contact the organizers for joining information.</p>
           </div>
@@ -91,6 +93,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <p>
               For gatherings that take registrations on DevRel(ish), use the email form or, when available,
               RSVP with your ATProto account. An ATProto RSVP writes a public record to your PDS.
+              On your first ATProto RSVP, approve RSVP access at your provider, then return to the event and submit your RSVP.
               If the event has a capacity limit, spots are first come, first served. For online gatherings,
               the joining link appears after you RSVP. If you used the email form, enter the same email on
               the event page to see the link again.
@@ -231,6 +234,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               Use <a href="/dashboard/gatherings/adopt"><strong>Bring existing events</strong></a> to find
               public calendar events in your ATProto account or paste an event's <code>at://</code> URI or
               a Smoke Signal link. DevRel(ish) links the event to your group using its original record address.
+              Edit the schedule, title, or location in the app that published the event. Changes and cancellations
+              flow through to DevRel(ish), and listings are hidden when the source event is removed or unavailable.
+              Open <strong>Edit</strong> in your dashboard to manage the listing's local capacity, tags, or context.
             </p>
           </div>
         </div>

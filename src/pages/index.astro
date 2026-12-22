@@ -9,6 +9,8 @@
  * the product. No display hero, no global CTA card, rail-titled bands as the
  * divider language.
  */
+import { publicGathering } from "../lib/gathering-visibility";
+import { isListedCommunityEvent } from "../lib/community-event-moderation";
 import BaseLayout from '../layouts/BaseLayout.astro';
 import GroupCard from '../components/groups/GroupCard.astro';
 import GatheringCardCompact from '../components/meetups/GatheringCardCompact.astro';
@@ -31,7 +33,7 @@ const activeGroupIds = new Set(activeGroups.map((g) => g.id));
 const allUpcoming = await db
   .select()
   .from(Meetups)
-  .where(and(eq(Meetups.status, 'active'), gte(Meetups.date, today)))
+  .where(and(publicGathering, eq(Meetups.status, 'active'), gte(Meetups.date, today)))
   .orderBy(asc(Meetups.date))
   .limit(24);
 
@@ -62,7 +64,7 @@ const rawExternalEvents = await db
   .leftJoin(AtGroups, eq(AtGroups.uri, AtEventMeta.groupUri))
   // Only events that are actually about tech — the calendar lexicon is
   // shared by the whole Atmosphere.
-  .where(and(gte(AtEvents.startsAt, todayIso), eq(AtEvents.topical, true)))
+  .where(and(gte(AtEvents.startsAt, todayIso), eq(AtEvents.topical, true), isListedCommunityEvent(AtEvents.uri)))
   .orderBy(asc(AtEvents.startsAt))
   .limit(12);
 const seenUris = new Set<string>();
@@ -79,7 +81,7 @@ const featuredGroupIds = featuredGroups.map((g) => g.id);
 const upcomingRows = featuredGroupIds.length
   ? await db.select({ groupId: Meetups.groupId, val: count() })
       .from(Meetups)
-      .where(and(inArray(Meetups.groupId, featuredGroupIds), gte(Meetups.date, today)))
+      .where(and(publicGathering, inArray(Meetups.groupId, featuredGroupIds), gte(Meetups.date, today)))
       .groupBy(Meetups.groupId)
   : [];
 const upcomingCounts: Record<string, number> = Object.fromEntries(upcomingRows.map((r) => [r.groupId, r.val]));

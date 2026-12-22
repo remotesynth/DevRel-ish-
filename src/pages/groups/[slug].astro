@@ -1,4 +1,5 @@
 ---
+import { publicGathering } from "../../lib/gathering-visibility";
 import GroupPage from "../../components/groups/GroupPage.astro";
 import { db, Groups, Meetups, RSVPs, Followers, AtMemberships, count, eq, and, gte, asc } from "astro:db";
 
@@ -17,7 +18,7 @@ today.setHours(0, 0, 0, 0);
 const meetups = await db
   .select()
   .from(Meetups)
-  .where(and(eq(Meetups.groupId, group.id), gte(Meetups.date, today)))
+  .where(and(publicGathering, eq(Meetups.groupId, group.id), gte(Meetups.date, today)))
   .orderBy(asc(Meetups.date));
 
 const rsvpCounts: Record<string, number> = {};

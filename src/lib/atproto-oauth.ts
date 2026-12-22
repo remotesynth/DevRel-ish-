@@ -2,6 +2,7 @@ import { NodeOAuthClient, type NodeSavedSessionStore, type NodeSavedStateStore }
 import { db, OAuthState, OAuthSession, eq } from "astro:db";
 import { assertOAuthStorageKeyConfigured, openOAuthValue, sealOAuthValue } from "./oauth-storage";
 import { loadOAuthSigningKey } from "./oauth-key";
+import { CLIENT_SCOPE } from "./oauth-scopes";
 
 const isDev = import.meta.env.DEV;
 
@@ -34,7 +35,7 @@ function getRedirectUri(): string {
 function devClientId(): string {
   const params = new URLSearchParams({
     redirect_uri: getRedirectUri(),
-    scope: "atproto transition:generic",
+    scope: CLIENT_SCOPE,
   });
   return `http://localhost?${params}`;
 }
@@ -129,7 +130,7 @@ export async function getOAuthClient(): Promise<NodeOAuthClient> {
           client_id: devClientId(),
           client_name: "DevRel(ish) (dev)",
           redirect_uris: [redirectUri],
-          scope: "atproto transition:generic",
+          scope: CLIENT_SCOPE,
           grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],
           application_type: "web",
@@ -141,7 +142,7 @@ export async function getOAuthClient(): Promise<NodeOAuthClient> {
           client_name: "DevRel(ish)",
           client_uri: publicUrl,
           redirect_uris: [redirectUri],
-          scope: "atproto transition:generic",
+          scope: CLIENT_SCOPE,
           grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],
           application_type: "web",

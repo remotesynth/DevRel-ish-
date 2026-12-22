@@ -1,0 +1,62 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { CommunityEventModeration, db, eq } from "astro:db";
+import { eventModerationUri } from "../../lib/community-event-moderation";
+import { atEventPath } from "../../lib/at-events";
+import { readPublicCommunityEvent } from "../../lib/public-community-event";
+
+const uri = eventModerationUri(Astro.url.searchParams.get("event"));
+const event = uri && await readPublicCommunityEvent(uri);
+if (!uri || !event) return new Response("Event unavailable", { status: 404 });
+const title = event.name.slice(0, 200);
+const back = atEventPath(uri) ?? "/gatherings";
+let sent = false;
+let error = "";
+
+if (Astro.request.method === "POST") {
+  const data = await Astro.request.formData();
+  const reason = String(data.get("reason") ?? "").trim();
+  if (!reason || reason.length > 500) {
+    Astro.response.status = 400;
+    error = "Describe the problem in 1–500 characters.";
+  } else {
+    const [existing] = await db.select().from(CommunityEventModeration).where(eq(CommunityEventModeration.uri, uri));
+    if (!data.get("website") && (!existing?.reportedAt || Date.now() - existing.reportedAt.getTime() >= 15 * 60_000)) {
+      const now = new Date();
+      const values = { title, reason, reportedAt: now, reviewedAt: null };
+      await db.insert(CommunityEventModeration).values({ uri, ...values }).onConflictDoUpdate({
+        target: CommunityEventModeration.uri, set: values,
+      });
+    }
+    sent = true;
+  }
+}
+---
+
+<BaseLayout title="Report community event">
+  <section class="section">
+    <div class="container report-form">
+      <a href={back}>← Back to event</a>
+      <h1>Report community event</h1>
+      <p>{title}</p>
+      {sent ? (
+        <p role="status">Your report was sent to DevRel(ish).</p>
+      ) : (
+        <form method="POST">
+          {error && <p role="alert">{error}</p>}
+          <label for="reason">What should we review?</label>
+          <textarea id="reason" name="reason" rows="5" required maxlength="500" aria-describedby="report-hint"></textarea>
+          <p id="report-hint">Please leave out names and private contact details. For help during an event, <a href="/code-of-conduct#reporting">see the code of conduct</a>.</p>
+          <div hidden><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
+          <button type="submit" class="btn btn-primary">Send report</button>
+        </form>
+      )}
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .report-form { max-width: 42rem; }
+  form { display: grid; gap: 0.75rem; margin-top: 1rem; }
+  button { justify-self: start; }
+</style>

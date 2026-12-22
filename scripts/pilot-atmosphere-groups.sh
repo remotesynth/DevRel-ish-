@@ -12,11 +12,15 @@ git -C "$scratch/upstream" checkout -q --detach FETCH_HEAD
 
 fixture="$scratch/fixture"
 mkdir -p "$fixture/harness" "$fixture/scripts" "$fixture/src/lib"
+printf '{"type":"module"}\n' > "$fixture/package.json"
 cp "$scratch/upstream/.node-version" "$fixture/"
 cp "$scratch/upstream/harness/pds.mjs" "$fixture/harness/"
 cp -R "$scratch/upstream/lexicons" "$fixture/"
 cp "$root/scripts/pilot-atmosphere-groups.mjs" "$fixture/scripts/"
-cp "$root/src/lib/"{atproto-records,atproto-repo,atproto-identity,safe-external-url,timezone}.ts "$fixture/src/lib/"
+cp "$root/src/lib/"{atproto-records,atproto-repo,atproto-validation,atproto-identity,oauth-scopes,safe-external-url,timezone}.ts "$fixture/src/lib/"
+cp -R "$root/lexicons/upstream" "$fixture/lexicons/"
+mkdir -p "$fixture/lexicons/tech"
+cp -R "$root/lexicons/tech/devrelish" "$fixture/lexicons/tech/"
 ln -s /opt/devrelish-pilot/node_modules "$fixture/node_modules"
 
 image=devrelish-atgrp-pilot:group-host-0.14.0
@@ -27,6 +31,9 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends openssl && 
 WORKDIR /opt/devrelish-pilot
 RUN npm install --no-audit --no-fund \
     @atproto/dev-env@0.8.3 \
+    @atproto/common-web@0.5.3 \
+    @atproto/lexicon@0.7.4 \
+    @atproto/syntax@0.6.4 \
     @atproto/lex-schema@0.4.0 \
     @atproto/lex-space@0.1.0 \
     @atproto/oauth-client-node@0.4.5 \

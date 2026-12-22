@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { loadOAuthSigningKey } from "../../lib/oauth-key";
+import { CLIENT_SCOPE } from "../../lib/oauth-scopes";
 
 export const prerender = false;
 
@@ -38,7 +39,7 @@ export const GET: APIRoute = async () => {
     client_name: "DevRel(ish)",
     client_uri: origin,
     redirect_uris: [`${origin}/api/auth/callback`],
-    scope: "atproto transition:generic",
+    scope: CLIENT_SCOPE,
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     application_type: "web",

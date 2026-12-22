@@ -26,6 +26,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
       : [];
 
   if (!meetup) return redirect("/dashboard/gatherings");
+  if (meetup.adopted) return new Response("Manage cancellation at the original event source.", { status: 409 });
 
   const newStatus = meetup.status === "canceled" ? "active" : "canceled";
   await db.update(Meetups).set({ status: newStatus }).where(eq(Meetups.id, id));
