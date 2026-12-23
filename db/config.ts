@@ -454,6 +454,8 @@ const BlueskyEventPosts = defineTable({
     eventUri: column.text({ optional: true }),
     lumaUrl: column.text({ optional: true }),
     sourceOccurrence: column.text({ optional: true }),
+    announcementIdentity: column.json({ optional: true }),
+    lastAttemptAt: column.date({ optional: true }),
     nextAttemptAt: column.date(),
     createdAt: column.date({ default: NOW }),
     publishedAt: column.date({ optional: true }),
@@ -463,7 +465,17 @@ const BlueskyEventPosts = defineTable({
     { name: "bluesky_posts_event", on: ["publisherDid", "eventUri"], unique: true },
     { name: "bluesky_posts_luma", on: ["publisherDid", "lumaUrl"], unique: true },
     { name: "bluesky_posts_source_occurrence", on: ["publisherDid", "sourceOccurrence"], unique: true },
+    { name: "bluesky_posts_last_attempt", on: ["publisherDid", "lastAttemptAt"] },
+    { name: "bluesky_posts_published", on: ["publisherDid", "publishedAt"] },
   ],
+});
+
+const BlueskyEventAliases = defineTable({
+  columns: {
+    id: column.text({ primaryKey: true }),
+    publisherDid: column.text(),
+  },
+  indexes: [{ name: "bluesky_event_aliases_publisher", on: ["publisherDid"] }],
 });
 
 export default defineDb({
@@ -491,6 +503,7 @@ export default defineDb({
     PublicationOutbox,
     RepoRecordKeys,
     BlueskyEventPosts,
+    BlueskyEventAliases,
     JetstreamCursor,
     BackfilledRepos,
     AtInactiveRepos,
