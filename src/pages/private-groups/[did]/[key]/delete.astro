@@ -1,0 +1,70 @@
+---
+import PrivateGroupLayout from "../../../../layouts/PrivateGroupLayout.astro";
+import SpacesConsent from "../../../../components/private-groups/SpacesConsent.astro";
+import { restorePrivateGroupSession } from "../../../../lib/private-group-oauth";
+import { hasPrivateGroupScope } from "../../../../lib/private-group-scopes";
+import { deletePrivateGroup, privateGroupPath, privateGroupRef, readPrivateGroup } from "../../../../lib/private-groups";
+import { privateGroupWriteLock } from "../../../../lib/private-group-write-lock";
+
+const ref = privateGroupRef(Astro.params.did, Astro.params.key);
+if (!ref) return new Response("Group unavailable.", { status: 404 });
+const groupPath = privateGroupPath(ref);
+const path = `${groupPath}/delete`;
+const user = Astro.locals.user;
+if (!user) return Astro.redirect(`/auth/login?redirect=${encodeURIComponent(path)}`, 303);
+if (user.did !== ref.spaceDid) return new Response("Group unavailable.", { status: 404 });
+
+const session = await restorePrivateGroupSession(user.did, "read");
+const scope = (await session?.getTokenInfo(false).catch(() => null))?.scope;
+const canDelete = scope && hasPrivateGroupScope(scope, "delete", user.did);
+let error = Astro.url.searchParams.get("consent") === "failed"
+  ? "Your account provider could not grant deletion access. Try authorizing again."
+  : "";
+
+if (Astro.request.method === "POST") {
+  if (!session || !canDelete) return new Response("Deletion requires the organizer’s authorization.", { status: 403 });
+  const form = await Astro.request.formData();
+  if (form.get("confirmation") === "DELETE") {
+    try {
+      await privateGroupWriteLock(ref.toString(), () => deletePrivateGroup(session, ref));
+      return Astro.redirect("/private-groups?deleted=1", 303);
+    } catch {
+      Astro.response.status = 503;
+      error = "Your account provider could not delete the group. Try again.";
+    }
+  } else {
+    Astro.response.status = 400;
+    error = "Type DELETE to confirm.";
+  }
+}
+
+const group = session ? await readPrivateGroup(session, ref).catch(() => null) : null;
+if (session && !group && !error) Astro.response.status = 404;
+---
+
+<PrivateGroupLayout>
+  <h1>Delete private group</h1>
+  {error && <p class="alert alert-error" role="alert">{error}</p>}
+  {!session ? (
+    <SpacesConsent access="read" returnTo={path} />
+  ) : group ? (
+    <>
+      <p>
+        Permanently delete <strong>{group.profile.name}</strong>, its events, and its member list from your account’s Space.
+        The group link will stop working.
+      </p>
+      {!canDelete ? (
+        <SpacesConsent access="delete" returnTo={path} />
+      ) : (
+        <form method="POST" action={path} class="private-group-panel">
+          <div class="form-group">
+            <label for="delete-confirmation">Type DELETE to confirm</label>
+            <input id="delete-confirmation" name="confirmation" required pattern="DELETE" autocomplete="off" />
+          </div>
+          <button class="btn btn-primary" type="submit">Permanently delete group</button>
+        </form>
+      )}
+    </>
+  ) : <p>Group unavailable.</p>}
+  <p><a href={groupPath}>Back to group</a></p>
+</PrivateGroupLayout>

@@ -4,7 +4,7 @@
 // that quietly makes Bluesky a dependency for identities that have nothing to do
 // with it. These helpers use the protocol's own mechanisms instead.
 
-import type { PdsSession } from "./atproto-pds";
+import type { AccountAgent } from "@atproto/lex-space";
 import { isValidHandle } from "@atproto/syntax";
 import { safeExternalHttpsUrl } from "./safe-external-url";
 
@@ -28,7 +28,7 @@ const TIMEOUT_MS = 4_000;
  */
 export async function resolveHandleToDid(
   handle: string,
-  session?: PdsSession | null
+  session?: Pick<AccountAgent, "fetchHandler"> | null
 ): Promise<string | null> {
   const clean = handle.trim().replace(/^@+/, "").toLowerCase();
   if (!clean) return null;

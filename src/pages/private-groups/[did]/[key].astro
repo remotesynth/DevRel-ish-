@@ -7,6 +7,7 @@ import { resolveHandleFromDid } from "../../../lib/atproto-identity";
 import { EVENT_NSID, EventStatus } from "../../../lib/atproto-records";
 import { restorePrivateGroupSession } from "../../../lib/private-group-oauth";
 import { hasPrivateGroupScope } from "../../../lib/private-group-scopes";
+import { privateGroupWriteLock } from "../../../lib/private-group-write-lock";
 import {
   privateEventLink, privateGroupPath, privateGroupRef, PrivateGroupInputError,
   readPrivateGroup, updatePrivateGroup,
@@ -28,7 +29,8 @@ let error = Astro.url.searchParams.get("consent") === "failed"
 if (Astro.request.method === "POST") {
   if (!canManage || !session) return new Response("Forbidden", { status: 403 });
   try {
-    await updatePrivateGroup(session, ref, await Astro.request.formData());
+    const form = await Astro.request.formData();
+    await privateGroupWriteLock(ref.toString(), () => updatePrivateGroup(session, ref, form));
     return Astro.redirect(`${path}?saved=1`, 303);
   } catch (failure) {
     Astro.response.status = failure instanceof PrivateGroupInputError ? 400 : 503;
@@ -38,6 +40,7 @@ if (Astro.request.method === "POST") {
 }
 
 const group = session ? await readPrivateGroup(session, ref).catch(() => null) : null;
+const closed = group?.profile.closed === true;
 if (session && !group && !error) Astro.response.status = 404;
 const cursor = Astro.url.searchParams.get("events")?.slice(0, 2000);
 const memberCursor = Astro.url.searchParams.get("members")?.slice(0, 2000);
@@ -54,7 +57,7 @@ const members = await Promise.all((membersPage?.members ?? []).map(async (member
   const handle = await resolveHandleFromDid(member.did);
   return { ...member, label: handle === member.did ? member.did : `@${handle}` };
 }));
-const submittedEventId = canManage ? TID.nextStr() : null;
+const submittedEventId = canManage && !closed ? TID.nextStr() : null;
 const events = (eventsPage?.records ?? []).filter((entry) => entry.valid)
   .sort((first, second) => (first.value.startsAt ?? "").localeCompare(second.value.startsAt ?? ""));
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
@@ -77,7 +80,9 @@ const displayDate = (value: string) => `${dateFormat.format(new Date(value))} UT
   ) : (
     <>
       <h1>{group.profile.name}</h1>
+      {closed && <p><strong>Closed.</strong> Members can still see group details and existing events.</p>}
       {group.profile.description && <p class="private-group-description">{group.profile.description}</p>}
+      {canManage && <p><a href="#group-settings">Group settings</a></p>}
       {Astro.url.searchParams.get("saved") === "1" && canManage && (
         <p class="alert alert-success" role="status">Changes saved.</p>
       )}
@@ -103,19 +108,23 @@ const displayDate = (value: string) => `${dateFormat.format(new Date(value))} UT
 
           <section class="private-group-panel">
             <h2>Members</h2>
-            <form method="POST" action={path}>
-              <input type="hidden" name="action" value="add-member" />
-              <div class="form-group">
-                <label for="member-account">AT Protocol handle or DID</label>
-                <input id="member-account" name="account" maxlength="256" required autocapitalize="none" spellcheck="false" />
-              </div>
-              <button class="btn btn-primary" type="submit">Grant access</button>
-            </form>
-            <div class="form-group">
-              <label for="group-link">Group link</label>
-              <input id="group-link" readonly value={new URL(path, Astro.url.origin).href} />
-              <span class="form-hint">Share this link after granting access. Members need to sign in with the account you added.</span>
-            </div>
+            {!closed && (
+              <>
+                <form method="POST" action={path}>
+                  <input type="hidden" name="action" value="add-member" />
+                  <div class="form-group">
+                    <label for="member-account">AT Protocol handle or DID</label>
+                    <input id="member-account" name="account" maxlength="256" required autocapitalize="none" spellcheck="false" />
+                  </div>
+                  <button class="btn btn-primary" type="submit">Grant access</button>
+                </form>
+                <div class="form-group">
+                  <label for="group-link">Group link</label>
+                  <input id="group-link" readonly value={new URL(path, Astro.url.origin).href} />
+                  <span class="form-hint">Share this link after granting access. Members need to sign in with the account you added.</span>
+                </div>
+              </>
+            )}
             {!membersPage ? (
               <p class="alert alert-error" role="alert">Your provider could not load the members list.</p>
             ) : members.length ? (
@@ -134,7 +143,7 @@ const displayDate = (value: string) => `${dateFormat.format(new Date(value))} UT
             ) : <p>No members added yet.</p>}
             {membersPage?.cursor && <a href={`${path}?members=${encodeURIComponent(membersPage.cursor)}`}>More members</a>}
           </section>
-          <details class="private-group-panel">
+          {!closed && <details class="private-group-panel">
             <summary>Add an event</summary>
             <form method="POST" action={path}>
               <input type="hidden" name="action" value="create-event" />
@@ -142,7 +151,7 @@ const displayDate = (value: string) => `${dateFormat.format(new Date(value))} UT
               <EventFields prefix="new-event" />
               <button class="btn btn-primary" type="submit">Save private event</button>
             </form>
-          </details>
+          </details>}
         </>
       )}
 
@@ -165,7 +174,7 @@ const displayDate = (value: string) => `${dateFormat.format(new Date(value))} UT
               )}
               {value.description && <p class="private-group-description">{value.description}</p>}
               {link && !canceled && <p><a href={link} rel="noreferrer">Open event link</a></p>}
-              {canManage && !canceled && (
+              {canManage && !closed && !canceled && (
                 <details class="private-group-panel">
                   <summary>Edit event</summary>
                   <form method="POST" action={path}>
@@ -186,6 +195,21 @@ const displayDate = (value: string) => `${dateFormat.format(new Date(value))} UT
         })}
         {eventsPage?.cursor && <a href={`${path}?events=${encodeURIComponent(eventsPage.cursor)}`}>More events</a>}
       </section>
+
+      {canManage && (
+        <section class="private-group-panel" id="group-settings">
+          <h2>Group settings</h2>
+          <p>{closed
+            ? "Reopen the group to add members or make event changes."
+            : "Closing preserves the group and its event history and pauses invitations and event changes."}</p>
+          <form method="POST" action={path}>
+            <button class="btn btn-secondary" type="submit" name="action" value={closed ? "reopen-group" : "close-group"}>
+              {closed ? "Reopen group" : "Close group"}
+            </button>
+          </form>
+          <p><a href={`${path}/delete`}>Delete private group</a></p>
+        </section>
+      )}
     </>
   )}
 </PrivateGroupLayout>

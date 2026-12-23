@@ -7,7 +7,7 @@ import { buildKeyset, makeOAuthStateStore, productionPublicUrl } from "./atproto
 import { canPublishAsGroup, fetchGroup, GROUP_OAUTH_SCOPE } from "./atmosphere-group";
 import { assertOAuthStorageKeyConfigured, openOAuthValue, sealOAuthValue } from "./oauth-storage";
 import { safeExternalHttpsUrl } from "./safe-external-url";
-import { oauthRefreshLock } from "./oauth-refresh-lock";
+import { databaseLeaseLock } from "./db-lease-lock";
 
 const CALLBACK_PATH = "/api/auth/group-callback";
 const stateStore = makeOAuthStateStore("group-oauth:");
@@ -115,7 +115,7 @@ export async function completeGroupAuthorization(
   };
 }
 
-const groupRefreshLock = oauthRefreshLock("group-refresh:");
+const groupRefreshLock = databaseLeaseLock("group-refresh:");
 
 export async function restoreGroupAuthorization(did: string, grantId: string) {
   const key = `group:${grantId}`;

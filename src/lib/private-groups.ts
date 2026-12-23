@@ -10,7 +10,6 @@ import { Temporal } from "@js-temporal/polyfill";
 import { fetchGroup } from "./atmosphere-group";
 import { EVENT_NSID, EventStatus } from "./atproto-records";
 import { resolveHandleFromDid, resolveHandleToDid } from "./atproto-identity";
-import type { PdsSession } from "./atproto-pds";
 import { localReturnPath } from "./oauth-intent";
 import { PRIVATE_GROUP_INFO, PRIVATE_GROUP_TYPE } from "./private-group-scopes";
 import { normalizeTimeZone } from "./timezone";
@@ -18,6 +17,7 @@ import { normalizeTimeZone } from "./timezone";
 const infoRecord = l.record("literal:self", PRIVATE_GROUP_INFO, l.object({
   name: l.string({ maxLength: 320 }),
   description: l.optional(l.string({ maxLength: 4000 })),
+  closed: l.optional(l.boolean()),
 }));
 const eventRecord = l.record("tid", EVENT_NSID, l.object({
   name: l.string({ maxLength: 400 }),
@@ -55,10 +55,10 @@ export function privateGroupPath(ref: SpaceRef) {
 export function privateGroupReturnPath(input: unknown) {
   const path = localReturnPath(input);
   if (path === "/private-groups" || path === "/private-groups/new") return path;
-  const match = path?.match(/^\/private-groups\/([^/?#]+)\/([^/?#]+)$/);
+  const match = path?.match(/^\/private-groups\/([^/?#]+)\/([^/?#]+)(\/delete)?$/);
   if (match) {
     const ref = privateGroupRef(match[1], match[2]);
-    if (ref) return privateGroupPath(ref);
+    if (ref) return privateGroupPath(ref) + (match[3] ?? "");
   }
   return "/private-groups";
 }
@@ -203,7 +203,7 @@ export async function listOwnedPrivateGroups(agent: AccountAgent, cursor?: strin
       const ref = privateGroupRef(authority, skey);
       if (!ref || authority !== agent.did) return null;
       const { profile } = await readPrivateGroup(agent, ref);
-      return { name: profile.name, url: privateGroupPath(ref) };
+      return { name: profile.name, closed: profile.closed === true, url: privateGroupPath(ref) };
     } catch {
       return null;
     }
@@ -215,14 +215,24 @@ function memberDid(value: string): DidString | null {
   return value.length <= 256 && isAtprotoDid(value) ? value : null;
 }
 
-export async function updatePrivateGroup(session: PdsSession, ref: SpaceRef, form: FormData) {
+export async function updatePrivateGroup(session: AccountAgent, ref: SpaceRef, form: FormData) {
   const manager = await privateGroupManager(session, ref);
   const space = openGroup(session, ref, fetchGroup);
   const action = form.get("action");
+  const { value: profile } = await space.get(PRIVATE_GROUP_INFO, callOptions());
+  if (profile.closed && ["add-member", "create-event", "edit-event", "cancel-event"].includes(String(action))) {
+    throw new PrivateGroupInputError("Reopen this group to add members or change events.");
+  }
   switch (action) {
     case "save-group":
-      await space.put(groupProfile(form), callOptions());
+      await space.put({ ...profile, ...groupProfile(form) }, callOptions());
       return;
+    case "close-group":
+    case "reopen-group": {
+      const closed = action === "close-group";
+      if (closed !== (profile.closed === true)) await space.put({ ...profile, closed }, callOptions());
+      return;
+    }
     case "add-member": {
       const input = textField(form, "account", 256, true);
       const account = input.replace(/^@/, "").toLowerCase();
@@ -263,5 +273,14 @@ export async function updatePrivateGroup(session: PdsSession, ref: SpaceRef, for
     }
     default:
       throw new PrivateGroupInputError("Choose a group action.");
+  }
+}
+
+export async function deletePrivateGroup(agent: AccountAgent, ref: SpaceRef) {
+  try {
+    await privateGroupManager(agent, ref);
+    await new SpaceManager(agent, ref).deleteSpace(callOptions());
+  } catch (error) {
+    if (!isXrpcError(error, "SpaceNotFound") && !isXrpcError(error, "SpaceDeleted")) throw error;
   }
 }

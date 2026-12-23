@@ -22,6 +22,9 @@ const page = session ? await listOwnedPrivateGroups(session, cursor).catch(() =>
       <a class="btn btn-primary" href="/private-groups/new">Create a private group</a>
       <section class="private-group-panel">
         <h2>Groups you organize</h2>
+        {Astro.url.searchParams.get("deleted") === "1" && (
+          <p class="alert alert-success" role="status">Private group deleted.</p>
+        )}
         {Astro.url.searchParams.get("consent") === "failed" && (
           <p class="alert alert-error" role="alert">Authorization could not be completed. Check that your account provider supports Spaces and try again.</p>
         )}
@@ -30,7 +33,7 @@ const page = session ? await listOwnedPrivateGroups(session, cursor).catch(() =>
         ) : !page ? (
           <p class="alert alert-error" role="alert">Your provider could not list your private groups. Try again or reconnect your account.</p>
         ) : page.groups.length ? (
-          <ul>{page.groups.map((group) => <li><a href={group.url}>{group.name}</a></li>)}</ul>
+          <ul>{page.groups.map((group) => <li><a href={group.url}>{group.name}</a>{group.closed && " (closed)"}</li>)}</ul>
         ) : (
           <p>No private groups to show.</p>
         )}
