@@ -10,7 +10,8 @@
         "required": ["name"],
         "properties": {
           "name": { "type": "string", "maxLength": 320 },
-          "description": { "type": "string", "maxLength": 4000 }
+          "description": { "type": "string", "maxLength": 4000 },
+          "closed": { "type": "boolean", "description": "Whether the organizer has closed the group to new activity." }
         }
       }
     }

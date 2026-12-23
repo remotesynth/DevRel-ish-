@@ -1,15 +1,22 @@
 ---
+import type { PrivateGroupAccess } from "../../lib/private-group-scopes";
+
 interface Props {
-  access: "read" | "organize";
+  access: PrivateGroupAccess;
   returnTo: string;
 }
 const { access, returnTo } = Astro.props;
+const label = {
+  read: "Authorize private group access",
+  organize: "Authorize private group management",
+  delete: "Authorize private group deletion",
+}[access];
 ---
 
 <form method="POST" action="/api/private-groups/authorize">
   <input type="hidden" name="access" value={access} />
   <input type="hidden" name="returnTo" value={returnTo} />
   <button class="btn btn-primary" type="submit">
-    {access === "organize" ? "Authorize private group management" : "Authorize private group access"}
+    {label}
   </button>
 </form>

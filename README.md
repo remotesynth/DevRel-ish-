@@ -67,6 +67,8 @@ For a release adding only the private group schemas, pass
 `tech.devrelish.privateGroup tech.devrelish.privateGroupInfo` as arguments.
 Spaces-enabled providers resolve the space type when granting OAuth permissions,
 so publish these schemas before enabling the preview on the live site.
+For private group closing and reopening, publish the updated
+`tech.devrelish.privateGroupInfo` schema before deploying the controls.
 
 Records are built in one place, `src/lib/atproto-records.ts`, and published through
 `src/lib/gatherings.ts`. Event records carry `uris` (so other apps can link back here),

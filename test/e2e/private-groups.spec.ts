@@ -28,4 +28,11 @@ test("private groups are discoverable as a feature while group URLs require sign
   });
   expect(post.status()).toBe(403);
   expect(post.headers()["cache-control"]).toBe("private, no-store");
+
+  const deletion = await context.request.post(`${path}/delete`, {
+    headers: { Origin: smokeOrigin },
+    form: { confirmation: "DELETE" },
+  });
+  expect(deletion.status()).toBe(403);
+  expect(deletion.headers()["cache-control"]).toBe("private, no-store");
 });

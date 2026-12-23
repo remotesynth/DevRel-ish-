@@ -3,9 +3,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { RuntimeLock } from "@atproto/oauth-client-node";
 import { and, db, eq, lt, OAuthState } from "astro:db";
 
-// A refresh token rotates on use. Serialize refresh across function instances
-// with a lease in the same database as the encrypted grant.
-export function oauthRefreshLock(prefix: string): RuntimeLock {
+// Serialize a keyed operation across function instances with a database lease.
+export function databaseLeaseLock(prefix: string): RuntimeLock {
   return async (name, run) => {
     const key = prefix + name;
     const owner = randomUUID();
@@ -26,6 +25,6 @@ export function oauthRefreshLock(prefix: string): RuntimeLock {
       }
       await delay(250);
     }
-    throw new Error("Another request is refreshing this authorization");
+    throw new Error("Another request is using this resource");
   };
 }

@@ -4,6 +4,7 @@ import PrivateGroupLayout from "../../layouts/PrivateGroupLayout.astro";
 import SpacesConsent from "../../components/private-groups/SpacesConsent.astro";
 import { restorePrivateGroupSession } from "../../lib/private-group-oauth";
 import { createPrivateGroup, privateGroupPath, privateGroupRef, PrivateGroupInputError } from "../../lib/private-groups";
+import { privateGroupWriteLock } from "../../lib/private-group-write-lock";
 
 const user = Astro.locals.user;
 if (!user) return Astro.redirect("/auth/login?redirect=%2Fprivate-groups%2Fnew", 303);
@@ -23,7 +24,7 @@ if (Astro.request.method === "POST") {
   name = String(form.get("name") ?? "").slice(0, 80);
   description = String(form.get("description") ?? "").slice(0, 1000);
   try {
-    await createPrivateGroup(session, ref, form);
+    await privateGroupWriteLock(ref.toString(), () => createPrivateGroup(session, ref, form));
     return Astro.redirect(privateGroupPath(ref), 303);
   } catch (failure) {
     Astro.response.status = failure instanceof PrivateGroupInputError ? 400 : 503;

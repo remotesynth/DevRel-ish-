@@ -6,7 +6,7 @@ import { buildKeyset, makeOAuthSessionStore, makeOAuthStateStore, productionPubl
 import { assertOAuthStorageKeyConfigured } from "./oauth-storage";
 import { fetchGroup } from "./atmosphere-group";
 import { hasPrivateGroupScope, privateGroupScope, type PrivateGroupAccess } from "./private-group-scopes";
-import { oauthRefreshLock } from "./oauth-refresh-lock";
+import { databaseLeaseLock } from "./db-lease-lock";
 
 const namespace = "private-group:";
 const callbackPath = "/api/private-groups/callback";
@@ -20,7 +20,7 @@ export function privateGroupClientMetadata(origin: `https://${string}`) {
     client_name: "DevRel(ish) Private Groups",
     client_uri: origin,
     redirect_uris: [`${origin}${callbackPath}`],
-    scope: privateGroupScope("organize"),
+    scope: privateGroupScope("delete"),
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     application_type: "web",
@@ -45,7 +45,7 @@ async function createClient(store = sessionStore) {
   const local = import.meta.env.DEV;
   const clientMetadata = local
     ? buildAtprotoLoopbackClientMetadata({
-      redirect_uris: [`http://[::1]:4321${callbackPath}`], scope: privateGroupScope("organize"),
+      redirect_uris: [`http://[::1]:4321${callbackPath}`], scope: privateGroupScope("delete"),
     })
     : privateGroupClientMetadata(productionPublicUrl());
   const keyset = local ? undefined : await buildKeyset();
@@ -54,7 +54,7 @@ async function createClient(store = sessionStore) {
     keyset,
     stateStore,
     sessionStore: store,
-    requestLock: oauthRefreshLock("private-group-refresh:"),
+    requestLock: databaseLeaseLock("private-group-refresh:"),
     fetch: fetchGroup,
   });
 }
