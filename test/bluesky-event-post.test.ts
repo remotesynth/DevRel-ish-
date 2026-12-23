@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blueskyEventPost, communityEventPath, communityEventTimeZone, isUpcomingPublicEvent } from "../src/lib/bluesky-event-post";
 import { announcementIdentity, eventAliasKeys, sameAnnouncement, selectEventOccurrences, sourceEventOccurrence } from "../src/lib/bluesky-event-occurrence";
+import { classifyEvent, isTechEventForPromotion } from "../src/lib/topical";
 
 test("event posts contain a byte-accurate link and fit the Bluesky text limit", () => {
   const date = "2027-01-20T16:00:00+05:30";
@@ -36,6 +37,20 @@ test("announcements skip canceled, postponed, past, and distant events", () => {
   }
   assert.equal(isUpcomingPublicEvent(99, null, 100, 200), false);
   assert.equal(isUpcomingPublicEvent(201, null, 100, 200), false);
+});
+
+test("automatic community promotion requires context for ambiguous technology names", () => {
+  const comedy = "Good Eggs Presented by Mark Normand, Gary Vider, Matt Ruby";
+  const music = "Django Jazz + Red Beans, with Bayou Manouche";
+  assert.equal(classifyEvent(comedy, "An independently produced comedy show.").topical, true);
+  assert.equal(classifyEvent(music).topical, true);
+  assert.equal(isTechEventForPromotion(comedy, "An independently produced comedy show."), false);
+  assert.equal(isTechEventForPromotion(music, null), false);
+  assert.equal(isTechEventForPromotion("New Year’s Eve on the 33rd Floor :: Vue Orleans Observation Deck :: NOLA", null), false);
+  assert.equal(isTechEventForPromotion("Ruby Setnik", "Tickets at https://example.test/programming"), false);
+  assert.equal(isTechEventForPromotion("Boston Ruby Meetup", null), true);
+  assert.equal(isTechEventForPromotion("An evening with Django", "Build an API with the Django framework."), true);
+  assert.equal(isTechEventForPromotion("Coding Class: Web Development & Python", null), true);
 });
 
 test("copies of a calendar occurrence share a key and prefer the timed version", () => {

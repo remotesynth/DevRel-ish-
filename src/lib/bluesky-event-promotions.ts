@@ -15,6 +15,7 @@ import { isAllDayDate, lumaEventInstant } from "./luma-schedule";
 import { normalizeTimeZone } from "./timezone";
 import { publicGathering } from "./gathering-visibility";
 import { isCommunityEventHidden, isListedCommunityEvent } from "./community-event-moderation";
+import { isTechEventForPromotion } from "./topical";
 
 const DAY = 86_400_000;
 const HORIZON = 30 * DAY;
@@ -108,7 +109,7 @@ async function candidatesFor(publisherDid: AtprotoDid, origin: string, now: numb
       .where(and(publicGathering, eq(Groups.status, "active"),
         gte(Meetups.date, earliest), lte(Meetups.date, latest))),
     db.select({
-      uri: AtEvents.uri, title: AtEvents.name, start: AtEvents.startsAt, sourceStart: AtEvents.sourceStartsAt,
+      uri: AtEvents.uri, title: AtEvents.name, description: AtEvents.description, start: AtEvents.startsAt, sourceStart: AtEvents.sourceStartsAt,
       mode: AtEvents.mode, author: AtEvents.did,
       status: AtEvents.status, locations: AtEvents.locationJson, uris: AtEvents.urisJson,
     }).from(AtEvents)
@@ -151,6 +152,7 @@ async function candidatesFor(publisherDid: AtprotoDid, origin: string, now: numb
     const path = communityEventPath(event.uri);
     const startsAtMs = Date.parse(event.start);
     if (!path || !event.title.trim() || !isUpcomingPublicEvent(startsAtMs, event.status, now, now + HORIZON)) continue;
+    if (!isTechEventForPromotion(event.title, event.description)) continue;
     const uris = parseUris(event.uris);
     const lumaUrl = uris.map(({ uri }) => lumaEventUrl(uri)).find(Boolean) ?? null;
     if (lumaUrl && localLumaUrls.has(lumaUrl)) continue;
