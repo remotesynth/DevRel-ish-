@@ -26,6 +26,32 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
   <div class="hiw-body">
 
+    <section class="hiw-section" id="private-groups">
+      <div class="section-label">Preview</div>
+      <h2>Private groups</h2>
+      <p>
+        Any organizer can try <a href="/private-groups">Private Groups</a> with an AT Protocol
+        account whose provider supports shared Spaces. The organizer’s account hosts the group
+        details and events. Access comes from the Space’s member list.
+      </p>
+      <ol>
+        <li>Sign in, choose <strong>Create a private group</strong>, and authorize group management with your account provider.</li>
+        <li>Enter the group details. Under <strong>Members</strong>, grant access using each person’s AT Protocol handle or DID, then send them the group link.</li>
+        <li>Members open the link, sign in with the invited account, and authorize private group access. Their providers need Spaces support too.</li>
+        <li>Use <strong>Add an event</strong> to share an event with members. You can edit or cancel events and remove members from the group page.</li>
+      </ol>
+      <p>
+        Group details, event links, and events stay in the shared Space. They are excluded from
+        public discovery, calendar feeds, and automatic Bluesky posts. The preview supports
+        one organizer per group. RSVP, reminders, and imports are unavailable in private groups.
+      </p>
+      <p>
+        Spaces use access controls enforced by the account provider. People who can see a group
+        can still copy what they see. See the <a href="https://atproto.com/guides/spaces">AT Protocol Spaces guide</a>
+        for how sharing and account hosting work.
+      </p>
+    </section>
+
     <!-- ── For Community Members ───────────────────────────────────────── -->
     <section class="hiw-section">
       <div class="section-label">For members</div>
@@ -37,7 +63,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div class="step-content">
             <h3>Browse groups and events</h3>
             <p>
-              Head to <a href="/groups">devrelish.tech/groups</a> to see all active communities,
+              Head to <a href="/groups">devrelish.tech/groups</a> to see public communities,
               or <a href="/gatherings">devrelish.tech/gatherings</a> to browse upcoming events.
               You'll also find events from other Atmosphere apps — Smoke Signal, atmo.rsvp, OpenMeet —
               because they all publish to the same open calendar records. No account needed to browse.

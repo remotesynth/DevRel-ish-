@@ -37,5 +37,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
     context.locals.user = null;
   }
 
-  return next();
+  const response = await next();
+  const path = context.url.pathname;
+  if (path === "/private-groups" || path.startsWith("/private-groups/") || path.startsWith("/api/private-groups/")) {
+    // A redirect response may have immutable headers.
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "private, no-store");
+    headers.set("X-Robots-Tag", "noindex, nofollow");
+    headers.set("Referrer-Policy", "strict-origin");
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+  return response;
 });

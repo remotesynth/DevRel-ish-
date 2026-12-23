@@ -1,14 +1,13 @@
-import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import {
   buildAtprotoLoopbackClientMetadata, NodeOAuthClient, requestLocalLock,
   type NodeOAuthClientOptions, type NodeSavedSession, type NodeSavedSessionStore, type RuntimeLock,
 } from "@atproto/oauth-client-node";
-import { and, db, eq, lt, OAuthSession, OAuthState } from "astro:db";
+import { db, eq, OAuthSession } from "astro:db";
 import { buildKeyset, makeOAuthStateStore, productionPublicUrl } from "./atproto-oauth";
 import { canPublishAsGroup, fetchGroup, GROUP_OAUTH_SCOPE } from "./atmosphere-group";
 import { assertOAuthStorageKeyConfigured, openOAuthValue, sealOAuthValue } from "./oauth-storage";
 import { safeExternalHttpsUrl } from "./safe-external-url";
+import { oauthRefreshLock } from "./oauth-refresh-lock";
 
 const CALLBACK_PATH = "/api/auth/group-callback";
 const stateStore = makeOAuthStateStore("group-oauth:");
@@ -116,32 +115,7 @@ export async function completeGroupAuthorization(
   };
 }
 
-// A refresh token rotates on use. Serialize refresh across function instances
-// with a lease in the same database as the encrypted grant.
-function grantLock(grantId: string): RuntimeLock {
-  return async (_name, run) => {
-    const key = `group-refresh:${grantId}`;
-    const owner = randomUUID();
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const now = new Date();
-      const lease = { key, value: owner, expiresAt: new Date(now.getTime() + 90_000) };
-      const [locked] = await db.insert(OAuthState).values(lease).onConflictDoUpdate({
-        target: OAuthState.key,
-        set: lease,
-        setWhere: lt(OAuthState.expiresAt, now),
-      }).returning({ key: OAuthState.key });
-      if (locked) {
-        try {
-          return await run();
-        } finally {
-          await db.delete(OAuthState).where(and(eq(OAuthState.key, key), eq(OAuthState.value, owner)));
-        }
-      }
-      await delay(250);
-    }
-    throw new Error("Another request is refreshing this group authorization");
-  };
-}
+const groupRefreshLock = oauthRefreshLock("group-refresh:");
 
 export async function restoreGroupAuthorization(did: string, grantId: string) {
   const key = `group:${grantId}`;
@@ -158,7 +132,7 @@ export async function restoreGroupAuthorization(did: string, grantId: string) {
     async del() {
       await db.delete(OAuthSession).where(eq(OAuthSession.did, key));
     },
-  }, fetchGroup, grantLock(grantId));
+  }, fetchGroup, (_name, run) => groupRefreshLock(grantId, run));
   const session = await client.restore(did);
   if (!canPublishAsGroup((await session.getTokenInfo(false)).scope)) {
     throw new Error("This Atmosphere Group needs to authorize event publishing again");

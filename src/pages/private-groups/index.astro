@@ -1,0 +1,42 @@
+---
+import PrivateGroupLayout from "../../layouts/PrivateGroupLayout.astro";
+import SpacesConsent from "../../components/private-groups/SpacesConsent.astro";
+import { restorePrivateGroupSession } from "../../lib/private-group-oauth";
+import { listOwnedPrivateGroups } from "../../lib/private-groups";
+
+const user = Astro.locals.user;
+const session = user ? await restorePrivateGroupSession(user.did, "read") : null;
+const cursor = Astro.url.searchParams.get("cursor")?.slice(0, 2000);
+const page = session ? await listOwnedPrivateGroups(session, cursor).catch(() => null) : null;
+---
+
+<PrivateGroupLayout>
+  <h1>Private groups</h1>
+  <p>Host gatherings for people you invite. Group details and events live in an AT Protocol Space on the organizer’s account.</p>
+  <p><a href="/how-it-works#private-groups">Learn how private groups work</a></p>
+
+  {!user ? (
+    <a class="btn btn-primary" href="/auth/login?redirect=%2Fprivate-groups">Sign in to get started</a>
+  ) : (
+    <>
+      <a class="btn btn-primary" href="/private-groups/new">Create a private group</a>
+      <section class="private-group-panel">
+        <h2>Groups you organize</h2>
+        {Astro.url.searchParams.get("consent") === "failed" && (
+          <p class="alert alert-error" role="alert">Authorization could not be completed. Check that your account provider supports Spaces and try again.</p>
+        )}
+        {!session ? (
+          <SpacesConsent access="read" returnTo="/private-groups" />
+        ) : !page ? (
+          <p class="alert alert-error" role="alert">Your provider could not list your private groups. Try again or reconnect your account.</p>
+        ) : page.groups.length ? (
+          <ul>{page.groups.map((group) => <li><a href={group.url}>{group.name}</a></li>)}</ul>
+        ) : (
+          <p>No private groups to show.</p>
+        )}
+        {page?.cursor && <p><a href={`/private-groups?cursor=${encodeURIComponent(page.cursor)}`}>More groups</a></p>}
+      </section>
+      <p>If you’ve been invited to a group, open the link from the organizer while signed in with the account they invited.</p>
+    </>
+  )}
+</PrivateGroupLayout>

@@ -1,0 +1,41 @@
+---
+interface Props {
+  prefix: string;
+  event?: {
+    name: string;
+    description?: string;
+    startsAt?: string;
+    endsAt?: string;
+  };
+  link?: string | null;
+}
+const { prefix, event, link } = Astro.props;
+const utcField = (value?: string) => value ? new Date(value).toISOString().slice(0, 16) : undefined;
+---
+
+<div class="form-group">
+  <label for={`${prefix}-name`}>Event name</label>
+  <input id={`${prefix}-name`} name="name" required maxlength="100" value={event?.name} />
+</div>
+<div class="form-group">
+  <label for={`${prefix}-description`}>Description</label>
+  <textarea id={`${prefix}-description`} name="description" maxlength="2000">{event?.description}</textarea>
+</div>
+<div class="form-group">
+  <label for={`${prefix}-starts`}>Starts</label>
+  <input id={`${prefix}-starts`} name="starts" type="datetime-local" required value={utcField(event?.startsAt)} />
+</div>
+<div class="form-group">
+  <label for={`${prefix}-ends`}>Ends (optional)</label>
+  <input id={`${prefix}-ends`} name="ends" type="datetime-local" value={utcField(event?.endsAt)} />
+</div>
+<div class="form-group">
+  <label for={`${prefix}-time-zone`}>Time zone</label>
+  <input id={`${prefix}-time-zone`} name="time-zone" value="UTC" required maxlength="100" aria-describedby={`${prefix}-zone-help`} />
+  <span id={`${prefix}-zone-help`} class="form-hint">Use UTC or an IANA time zone such as America/New_York.</span>
+</div>
+<div class="form-group">
+  <label for={`${prefix}-link`}>Event link (optional)</label>
+  <input id={`${prefix}-link`} name="event-link" type="url" maxlength="2048" value={link} />
+  <span class="form-hint">Members can see this link.</span>
+</div>

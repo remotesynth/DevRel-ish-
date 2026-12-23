@@ -1,0 +1,11 @@
+---
+import BaseLayout from "./BaseLayout.astro";
+import "../styles/private-groups.css";
+---
+
+<BaseLayout title="Private groups" description="Private groups on DevRel(ish)">
+  <div class="container private-group-page">
+    <p class="private-group-label"><a href="/private-groups">Private groups</a> <span>Preview</span></p>
+    <slot />
+  </div>
+</BaseLayout>
