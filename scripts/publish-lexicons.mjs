@@ -16,7 +16,15 @@ const schemaFiles = [
   new URL("../lexicons/tech/devrelish/group.json", import.meta.url),
   new URL("../lexicons/tech/devrelish/event/meta.json", import.meta.url),
   new URL("../lexicons/tech/devrelish/membership.json", import.meta.url),
+  new URL("../lexicons/tech/devrelish/privateGroup.json", import.meta.url),
+  new URL("../lexicons/tech/devrelish/privateGroupInfo.json", import.meta.url),
 ];
+const requested = process.argv.slice(2);
+const schemas = await Promise.all(schemaFiles.map(async (file) => JSON.parse(await readFile(file, "utf8"))));
+const selected = requested.length ? schemas.filter(({ id }) => requested.includes(id)) : schemas;
+if (requested.some((id) => !selected.some((schema) => schema.id === id))) {
+  throw new Error("Only DevRel(ish) lexicon IDs can be selected for publication.");
+}
 
 if (!handle || !password) {
   console.error("Missing LEXICON_PUBLISHER_HANDLE and/or LEXICON_PUBLISHER_PASSWORD (an app password).");
@@ -52,8 +60,7 @@ const auth = await fetch(`${pds}/xrpc/com.atproto.server.createSession`, {
 if (!auth.ok) throw new Error(`Sign-in failed (${auth.status}): ${await auth.text()}`);
 const { accessJwt } = await auth.json();
 
-for (const file of schemaFiles) {
-  const lexicon = JSON.parse(await readFile(file, "utf8"));
+for (const lexicon of selected) {
   const response = await fetch(`${pds}/xrpc/com.atproto.repo.putRecord`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessJwt}` },

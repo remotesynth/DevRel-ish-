@@ -31,6 +31,8 @@ Custom ATProto lexicons for DevRel-ish-specific record types.
 | `tech.devrelish.group` | `lexicons/tech/devrelish/group.json` | Permanent group identity with location, category, organizer DID |
 | `tech.devrelish.event.meta` | `lexicons/tech/devrelish/event/meta.json` | Extension record linking a group to a community event; adds capacity, speakers, sessions |
 | `tech.devrelish.membership` | `lexicons/tech/devrelish/membership.json` | Member's declared affiliation to a group |
+| `tech.devrelish.privateGroup` | `lexicons/tech/devrelish/privateGroup.json` | Space type for the private groups preview |
+| `tech.devrelish.privateGroupInfo` | `lexicons/tech/devrelish/privateGroupInfo.json` | Group name and description inside the Space |
 
 Community lexicons used (not bundled here — referenced by NSID). Canonical source:
 [tangled.org/lexicon.community/lexicons](https://tangled.org/lexicon.community/lexicons).
@@ -50,7 +52,7 @@ records pointing to that account DID:
 
 | NSID | DNS TXT name |
 | --- | --- |
-| `tech.devrelish.group`, `tech.devrelish.membership` | `_lexicon.devrelish.tech` |
+| `tech.devrelish.group`, `tech.devrelish.membership`, `tech.devrelish.privateGroup`, `tech.devrelish.privateGroupInfo` | `_lexicon.devrelish.tech` |
 | `tech.devrelish.event.meta` | `_lexicon.event.devrelish.tech` |
 
 Each record value is `did=<your publisher DID>`. Then run:
@@ -60,6 +62,11 @@ LEXICON_PUBLISHER_HANDLE=devrelish.tech \
 LEXICON_PUBLISHER_PASSWORD=<app-password> \
 node scripts/publish-lexicons.mjs
 ```
+
+For a release adding only the private group schemas, pass
+`tech.devrelish.privateGroup tech.devrelish.privateGroupInfo` as arguments.
+Spaces-enabled providers resolve the space type when granting OAuth permissions,
+so publish these schemas before enabling the preview on the live site.
 
 Records are built in one place, `src/lib/atproto-records.ts`, and published through
 `src/lib/gatherings.ts`. Event records carry `uris` (so other apps can link back here),

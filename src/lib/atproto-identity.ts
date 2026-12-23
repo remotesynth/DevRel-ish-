@@ -38,6 +38,7 @@ export async function resolveHandleToDid(
     const url = await safeExternalHttpsUrl(`https://${clean}/.well-known/atproto-did`);
     if (url) {
       const res = await fetch(url, {
+        redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.ok) {

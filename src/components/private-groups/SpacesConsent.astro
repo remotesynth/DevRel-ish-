@@ -1,0 +1,15 @@
+---
+interface Props {
+  access: "read" | "organize";
+  returnTo: string;
+}
+const { access, returnTo } = Astro.props;
+---
+
+<form method="POST" action="/api/private-groups/authorize">
+  <input type="hidden" name="access" value={access} />
+  <input type="hidden" name="returnTo" value={returnTo} />
+  <button class="btn btn-primary" type="submit">
+    {access === "organize" ? "Authorize private group management" : "Authorize private group access"}
+  </button>
+</form>

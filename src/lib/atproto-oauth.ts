@@ -85,13 +85,13 @@ export function makeOAuthStateStore(prefix = ""): NodeSavedStateStore {
   };
 }
 
-function makeSessionStore(): NodeSavedSessionStore {
+export function makeOAuthSessionStore(prefix = ""): NodeSavedSessionStore {
   return {
     async set(did, value) {
       const serialized = sealOAuthValue(JSON.stringify(value));
       await db
         .insert(OAuthSession)
-        .values({ did, value: serialized })
+        .values({ did: prefix + did, value: serialized })
         .onConflictDoUpdate({
           target: OAuthSession.did,
           set: { value: serialized },
@@ -101,12 +101,12 @@ function makeSessionStore(): NodeSavedSessionStore {
       const [row] = await db
         .select()
         .from(OAuthSession)
-        .where(eq(OAuthSession.did, did));
+        .where(eq(OAuthSession.did, prefix + did));
       if (!row) return undefined;
       return JSON.parse(openOAuthValue(row.value));
     },
     async del(did: string) {
-      await db.delete(OAuthSession).where(eq(OAuthSession.did, did));
+      await db.delete(OAuthSession).where(eq(OAuthSession.did, prefix + did));
     },
   };
 }
@@ -152,7 +152,7 @@ export async function getOAuthClient(): Promise<NodeOAuthClient> {
         },
     keyset,
     stateStore: makeOAuthStateStore(),
-    sessionStore: makeSessionStore(),
+    sessionStore: makeOAuthSessionStore(),
   });
 
   return _client;

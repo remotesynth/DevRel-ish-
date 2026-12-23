@@ -1,0 +1,57 @@
+---
+import { randomUUID } from "node:crypto";
+import PrivateGroupLayout from "../../layouts/PrivateGroupLayout.astro";
+import SpacesConsent from "../../components/private-groups/SpacesConsent.astro";
+import { restorePrivateGroupSession } from "../../lib/private-group-oauth";
+import { createPrivateGroup, privateGroupPath, privateGroupRef, PrivateGroupInputError } from "../../lib/private-groups";
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/auth/login?redirect=%2Fprivate-groups%2Fnew", 303);
+const session = await restorePrivateGroupSession(user.did, "organize");
+let key: string = randomUUID();
+let name = "";
+let description = "";
+let error = Astro.url.searchParams.get("consent") === "failed"
+  ? "Authorization could not be completed. Check that your account provider supports Spaces and try again."
+  : "";
+if (Astro.request.method === "POST") {
+  if (!session) return new Response("Private group management authorization is required.", { status: 403 });
+  const form = await Astro.request.formData();
+  const ref = privateGroupRef(user.did, form.get("key"));
+  if (!ref) return new Response("Invalid group key.", { status: 400 });
+  key = ref.skey;
+  name = String(form.get("name") ?? "").slice(0, 80);
+  description = String(form.get("description") ?? "").slice(0, 1000);
+  try {
+    await createPrivateGroup(session, ref, form);
+    return Astro.redirect(privateGroupPath(ref), 303);
+  } catch (failure) {
+    Astro.response.status = failure instanceof PrivateGroupInputError ? 400 : 503;
+    error = failure instanceof PrivateGroupInputError ? failure.message
+      : "Your provider could not finish creating the group. Try again from this page.";
+  }
+}
+---
+
+<PrivateGroupLayout>
+  <h1>Create a private group</h1>
+  <p>The group and its events will live in a Space on your account. Your account will manage the group and decide who can see it.</p>
+
+  {error && <p class="alert alert-error" role="alert">{error}</p>}
+  {!session ? (
+    <SpacesConsent access="organize" returnTo="/private-groups/new" />
+  ) : (
+    <form class="private-group-panel" method="POST" action="/private-groups/new">
+      <input type="hidden" name="key" value={key} />
+      <div class="form-group">
+        <label for="group-name">Group name</label>
+        <input id="group-name" name="name" required maxlength="80" value={name} />
+      </div>
+      <div class="form-group">
+        <label for="group-description">Description</label>
+        <textarea id="group-description" name="description" maxlength="1000">{description}</textarea>
+      </div>
+      <button class="btn btn-primary" type="submit">Create group</button>
+    </form>
+  )}
+</PrivateGroupLayout>
