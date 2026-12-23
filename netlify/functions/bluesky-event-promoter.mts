@@ -1,6 +1,6 @@
 import { BLUESKY_EVENT_POSTS_PATH, PUBLICATION_WORKER_HEADER } from "../../src/lib/publication-worker-auth";
 
-// Run shortly after the quarter-hour community index and publication jobs.
+// Check after the community index. The worker enforces the account-wide posting interval.
 export const config = { schedule: "17 * * * *" };
 
 export default async function handler(): Promise<Response> {

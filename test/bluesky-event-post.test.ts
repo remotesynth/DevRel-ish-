@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blueskyEventPost, communityEventPath, communityEventTimeZone, isUpcomingPublicEvent } from "../src/lib/bluesky-event-post";
-import { selectEventOccurrences, sourceEventOccurrence } from "../src/lib/bluesky-event-occurrence";
+import { announcementIdentity, eventAliasKeys, sameAnnouncement, selectEventOccurrences, sourceEventOccurrence } from "../src/lib/bluesky-event-occurrence";
 
 test("event posts contain a byte-accurate link and fit the Bluesky text limit", () => {
   const date = "2027-01-20T16:00:00+05:30";
@@ -62,6 +62,10 @@ test("different Meetup occurrences and explicit same-day session links keep sepa
     sourceEventOccurrence([meetup + "smhgcvyjcqbdc"], start),
     sourceEventOccurrence([meetup + "smhgcvyjcqbmc"], start),
   );
+  assert.equal(
+    sourceEventOccurrence(["https://www.ticketmaster.com/ruby-setnik-01-02-2027/event/0C0064F5DFCFB112"], "2027-01-02"),
+    sourceEventOccurrence(["https://www.ticketmaster.com/ruby-setnik-01-03-2027/event/0C0064F5DFCFB112"], "2027-01-03"),
+  );
   const shared = "https://calendar.example/events/meetup";
   assert.notEqual(
     sourceEventOccurrence([shared + "?occurrence=first"], start),
@@ -69,4 +73,29 @@ test("different Meetup occurrences and explicit same-day session links keep sepa
   );
   assert.equal(sourceEventOccurrence(["https://example.test/", "https://zoom.us/j/123456789"], start), null);
   assert.equal(sourceEventOccurrence(["https://lu.ma/my-event"], start), sourceEventOccurrence(["https://luma.com/my-event"], start));
+});
+
+test("same-day listings from the same publisher match across time, case, punctuation, and ticket links", () => {
+  const publisher = "did:plc:abcdefghijklmnopqrstuvwx";
+  const early = announcementIdentity("Ruby Setnik", "2027-01-02T19:00:00-06:00", publisher, "");
+  const late = announcementIdentity("RUBY SETNIK!", "2027-01-02T21:15:00-06:00", publisher, "Punch Line Irving");
+  assert.equal(sameAnnouncement(early, late), true);
+  assert.notEqual(
+    sourceEventOccurrence(["https://www.ticketmaster.com/ruby-setnik/event/0C0064F5DFCFB112"], early!.day),
+    sourceEventOccurrence(["https://www.ticketmaster.com/ruby-setnik/event/0C0064F5DFC6B10C"], late!.day),
+  );
+  assert.equal(sameAnnouncement(late, announcementIdentity("Ruby Setnik", "2027-01-09", publisher, "Punch Line Irving")), false);
+  assert.equal(sameAnnouncement(late, announcementIdentity("Ruby Setnik", "2027-01-02", publisher, "Another Venue")), false);
+  assert.equal(sameAnnouncement(early, announcementIdentity("Ruby Setnik", "2027-01-02", "another organizer", "")), false);
+});
+
+test("normalized venue and title can identify cross-posts, and stored aliases survive rescheduling", () => {
+  const first = announcementIdentity("Coffee & Code", "2027-01-02", "first", "Café Sol, Boston");
+  const copy = announcementIdentity("Coffee and Code", "2027-01-02", "second", "Cafe Sol, Boston");
+  assert.equal(sameAnnouncement(first, copy), true);
+  const original = { meetupId: null, eventUri: "at://example.com/calendar/123", lumaUrl: null, sourceOccurrence: "example.com/event|2027-01-02" };
+  const moved = { ...original, sourceOccurrence: "example.com/event|2027-01-03" };
+  const saved = new Set(eventAliasKeys("publisher", original));
+  assert.ok(eventAliasKeys("publisher", moved).some((key) => saved.has(key)));
+  assert.ok(eventAliasKeys("another publisher", moved).every((key) => !saved.has(key)));
 });
