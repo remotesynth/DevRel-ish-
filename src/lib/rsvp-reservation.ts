@@ -26,9 +26,12 @@ export async function reserveLocalRsvp(input: {
     ? sql`1`
     : sql`(SELECT count(*) FROM ${RSVPs} WHERE ${RSVPs.meetupId} = ${input.meetupId}) < ${input.availableLocalSeats}`;
 
+  // SQLite requires unqualified names in the target column list.
+  const columns = [RSVPs.id, RSVPs.meetupId, RSVPs.name, RSVPs.email,
+    RSVPs.jobTitle, RSVPs.company, RSVPs.cancelToken, RSVPs.createdAt];
   const result = await db.run(sql`
-    INSERT INTO ${RSVPs} (${RSVPs.id}, ${RSVPs.meetupId}, ${RSVPs.name}, ${RSVPs.email}, ${RSVPs.jobTitle}, ${RSVPs.company}, ${RSVPs.cancelToken}, ${RSVPs.createdAt})
-    SELECT ${input.id}, ${input.meetupId}, ${input.name}, ${input.email}, ${input.jobTitle}, ${input.company}, ${input.cancelToken ?? null}, ${new Date()}
+    INSERT INTO ${RSVPs} (${sql.join(columns.map(({ name }) => sql.identifier(name)), sql`, `)})
+    SELECT ${input.id}, ${input.meetupId}, ${input.name}, ${input.email}, ${input.jobTitle}, ${input.company}, ${input.cancelToken ?? null}, ${new Date().toISOString()}
     WHERE NOT EXISTS (
       SELECT 1 FROM ${RSVPs}
       WHERE ${RSVPs.meetupId} = ${input.meetupId} AND ${RSVPs.email} = ${input.email}

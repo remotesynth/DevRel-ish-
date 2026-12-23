@@ -10,7 +10,8 @@
     "db:push": "node scripts/push-db-schema.mjs",
     "db:query": "node scripts/query-db.mjs",
     "test": "tsx --test test/**/*.test.ts",
-    "verify": "npm run test && npm run astro -- check"
+    "verify": "npm run test && npm run astro -- check",
+    "test:smoke": "playwright test"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.10",
@@ -38,6 +39,7 @@
     "sanitize-html": "2.17.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/sanitize-html": "^2.16.1",

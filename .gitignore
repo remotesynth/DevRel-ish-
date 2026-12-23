@@ -138,4 +138,5 @@ dist
 ## Build Artifacts
 .astro/
 .netlify/
+/test-results/
 .DS_Store
