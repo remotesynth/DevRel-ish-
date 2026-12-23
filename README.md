@@ -235,7 +235,7 @@ The mock also serves `private`, `unavailable`, and `baseline`. Refresh after eac
 
 ### Automatic Bluesky event posts
 
-The scheduled job can announce public DevRel(ish) listings and upcoming tech events from the community feed. It checks hourly, considers events in the next 30 days, and posts up to three per run. Each post links to the DevRel(ish) event page. The job remembers which listings it has already announced.
+The scheduled job checks hourly for public DevRel(ish) listings and community tech events in the next 30 days. It enforces a six-hour minimum between posting attempts across the Bluesky account. It skips listings it already announced, including same-day variants it can match across start times and ticket links. Community events with ambiguous names like Ruby or Django need supporting tech or meetup context to qualify. Each post links to the DevRel(ish) event page.
 
 To enable it, sign in as `@devrelish.tech` and add a password named **DevRel(ish) event posts** in [Bluesky App Passwords](https://bsky.app/settings/app-passwords). Copy the generated password while Bluesky displays it.
 

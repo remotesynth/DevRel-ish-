@@ -95,6 +95,14 @@ const EXCLUDE = [
   "wellness retreat", "detox", "forage", "foraging", "permaculture",
 ] as const;
 
+// These terms appear as names or ordinary words in entertainment listings.
+// A public announcement needs supporting context when its title relies on them.
+const AMBIGUOUS_PROMOTION_TERMS = new Set<string>([
+  "bun", "django", "elixir", "flask", "rails", "react", "ruby", "rust", "swift", "vue", "zig",
+]);
+const PROMOTION_CONTEXT = ["tech", "technology", "code", "api", "framework"] as const;
+const TECH_GATHERING_FORMAT = ["meetup", "user group", "workshop", "conference", "bootcamp"] as const;
+
 export interface TopicalVerdict {
   topical: boolean;
   score: number;
@@ -162,4 +170,17 @@ export function classifyEvent(
   // term in the title passes on its own; a pile of passing body mentions does not.
   const topical = titleScore >= 2 && score >= 4;
   return { topical, score, terms: terms.slice(0, 8) };
+}
+
+/** Apply an additional relevance check before announcing a community event. */
+export function isTechEventForPromotion(name: string, description: string | null) {
+  if (!classifyEvent(name, description).topical) return false;
+  const title = proseOnly(name);
+  const titleTerms = STRONG.filter((term) => mentions(title, term));
+  if (!titleTerms.length || titleTerms.some((term) => !AMBIGUOUS_PROMOTION_TERMS.has(term))) return true;
+
+  const text = `${title} ${proseOnly(description ?? "")}`;
+  return STRONG.some((term) => !AMBIGUOUS_PROMOTION_TERMS.has(term) && mentions(text, term)) ||
+    PROMOTION_CONTEXT.some((term) => mentions(text, term)) ||
+    TECH_GATHERING_FORMAT.some((term) => mentions(title, term));
 }
