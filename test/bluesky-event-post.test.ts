@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blueskyEventPost, communityEventPath, communityEventTimeZone, isUpcomingPublicEvent } from "../src/lib/bluesky-event-post";
 import { announcementIdentity, eventAliasKeys, sameAnnouncement, selectEventOccurrences, sourceEventOccurrence } from "../src/lib/bluesky-event-occurrence";
-import { classifyEvent, isTechEventForPromotion } from "../src/lib/topical";
+import { classifyEvent } from "../src/lib/topical";
 
 test("event posts contain a byte-accurate link and fit the Bluesky text limit", () => {
   const date = "2027-01-20T16:00:00+05:30";
@@ -39,18 +39,38 @@ test("announcements skip canceled, postponed, past, and distant events", () => {
   assert.equal(isUpcomingPublicEvent(201, null, 100, 200), false);
 });
 
-test("automatic community promotion requires context for ambiguous technology names", () => {
-  const comedy = "Good Eggs Presented by Mark Normand, Gary Vider, Matt Ruby";
-  const music = "Django Jazz + Red Beans, with Bayou Manouche";
-  assert.equal(classifyEvent(comedy, "An independently produced comedy show.").topical, true);
-  assert.equal(classifyEvent(music).topical, true);
-  assert.equal(isTechEventForPromotion(comedy, "An independently produced comedy show."), false);
-  assert.equal(isTechEventForPromotion(music, null), false);
-  assert.equal(isTechEventForPromotion("New Year’s Eve on the 33rd Floor :: Vue Orleans Observation Deck :: NOLA", null), false);
-  assert.equal(isTechEventForPromotion("Ruby Setnik", "Tickets at https://example.test/programming"), false);
-  assert.equal(isTechEventForPromotion("Boston Ruby Meetup", null), true);
-  assert.equal(isTechEventForPromotion("An evening with Django", "Build an API with the Django framework."), true);
-  assert.equal(isTechEventForPromotion("Coding Class: Web Development & Python", null), true);
+test("community listings and promotion qualify events by their technology subject", () => {
+  const excluded = [
+    ["Leatherworking Workshop with Griffith", "Design your own piece and work through the build at the workbench."],
+    ["Manifestation Jar Workshop at Church Street", "Our community platform brings people together to set intentions."],
+    ["Youth Workshop: Homemade Chicken Noodle Soup", "Build kitchen skills and learn about food security."],
+    ["Commune Oota – A Community Dining Experience", "Photos may be used for event documentation."],
+    ["Good Eggs Presented by Mark Normand, Gary Vider, Matt Ruby", "An independently produced comedy show."],
+    ["Django Jazz + Red Beans, with Bayou Manouche", null],
+    ["New Year’s Eve at Vue Orleans Observation Deck", null],
+    ["Ruby Setnik", "Tickets at https://example.test/programming"],
+    ["Array ([file] => /app/wp-content/themes/live/lib/util.php) Tonight at the Improv", "A stand-up comedy show."],
+    ["Winter Feeder Ride (ATProto Event Test)", "Join us on a bike ride through the park."],
+  ] as const;
+  for (const [title, body] of excluded) {
+    assert.equal(classifyEvent(title, body).topical, false, title);
+  }
+
+  const included = [
+    ["Boston Ruby Meetup", null],
+    ["An evening with Django", "Build an API with the Django framework."],
+    ["Coding Class: Web Development & Python", null],
+    ["Python Over Coffee", "#tech • Free event"],
+    ["Late Night Code & Connect – DMV Builders & Entrepreneurs", "#tech • Free event"],
+    ["DFW Dynamics User Group: New Year Social", "#tech • Free event"],
+    ["Community Workshop", "Build a website with JavaScript and CSS."],
+    ["Listening to Gombe: Community-Led Bioacoustic Monitoring", "Practice recording wildlife with AudioMoth acoustic recorders."],
+    ["A BioBlitz workshop with GainForest", "Learn to use the GainForest tool for biodiversity observations."],
+  ] as const;
+  for (const [title, body] of included) {
+    assert.equal(classifyEvent(title, body).topical, true, title);
+  }
+  assert.equal(classifyEvent("A group’s outdoor social", null, true).topical, true);
 });
 
 test("copies of a calendar occurrence share a key and prefer the timed version", () => {
