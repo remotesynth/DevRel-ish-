@@ -15,7 +15,7 @@ import { isAllDayDate, lumaEventInstant } from "./luma-schedule";
 import { normalizeTimeZone } from "./timezone";
 import { publicGathering } from "./gathering-visibility";
 import { isCommunityEventHidden, isListedCommunityEvent } from "./community-event-moderation";
-import { isTechEventForPromotion } from "./topical";
+import { classifyEvent } from "./topical";
 
 const DAY = 86_400_000;
 const HORIZON = 30 * DAY;
@@ -152,7 +152,7 @@ async function candidatesFor(publisherDid: AtprotoDid, origin: string, now: numb
     const path = communityEventPath(event.uri);
     const startsAtMs = Date.parse(event.start);
     if (!path || !event.title.trim() || !isUpcomingPublicEvent(startsAtMs, event.status, now, now + HORIZON)) continue;
-    if (!isTechEventForPromotion(event.title, event.description)) continue;
+    if (!classifyEvent(event.title, event.description).topical) continue;
     const uris = parseUris(event.uris);
     const lumaUrl = uris.map(({ uri }) => lumaEventUrl(uri)).find(Boolean) ?? null;
     if (lumaUrl && localLumaUrls.has(lumaUrl)) continue;

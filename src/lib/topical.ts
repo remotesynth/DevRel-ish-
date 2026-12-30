@@ -11,19 +11,17 @@
  * terms matched so a wrong call can be diagnosed rather than guessed at.
  * A smarter classifier would be less predictable and much harder to correct.
  *
- * Two rules make it behave:
+ * Keep the decision tied to the event's subject:
  *  - Whole-word matching only. Substring matching turns "Go" into "Going" and
  *    "AI" into "said" — the two failure modes that make keyword filters useless.
  *  - URLs are stripped before matching. A Facebook CDN link ending "emoji.php"
  *    scored a poetry event as a PHP meetup; a description that merely names the
  *    video-conferencing tool it uses matched "open source" and "tech".
- *  - The title must carry signal. Both false positives found in real indexed
- *    data had entirely non-technical titles and matched only on passing
- *    mentions in the body. An event whose title says nothing about tech is one
- *    a reader browsing a rail couldn't identify either.
+ *  - General words like workshop, build, and community help explain a score,
+ *    but cannot establish a technology subject together.
  */
 
-/** Terms that, on their own, mean an event is about technology. */
+/** Technology vocabulary, including terms that need context. */
 const STRONG = [
   // practice
   "developer relations", "devrel", "developer advocacy", "developer advocate",
@@ -67,12 +65,12 @@ const STRONG = [
   "hashicorp", "laravel", "django", "flask", "spring boot", "dotnet",
   "unity engine", "unreal engine", "figma", "webflow", "shopify",
   "indie hackers", "indie hacker", "coderdojo", "code club", "freecodecamp",
+  "computer science", "computer vision", "digital scholarship", "lexicon community",
+  "ruby on rails", "ableton", "gainforest", "bioacoustic monitoring", "acoustic recorders",
 ] as const;
 
 /**
- * Terms that suggest tech but are too common to stand alone. Two of these, or
- * one alongside anything above, clears the bar. "Community" and "startup"
- * appear in a great many non-technical event titles.
+ * General vocabulary retained in the recorded score for diagnosis.
  */
 const WEAK = [
   "tech", "technology", "technical", "startup", "startups", "founders",
@@ -95,13 +93,18 @@ const EXCLUDE = [
   "wellness retreat", "detox", "forage", "foraging", "permaculture",
 ] as const;
 
-// These terms appear as names or ordinary words in entertainment listings.
-// A public announcement needs supporting context when its title relies on them.
-const AMBIGUOUS_PROMOTION_TERMS = new Set<string>([
-  "bun", "django", "elixir", "flask", "rails", "react", "ruby", "rust", "swift", "vue", "zig",
-]);
-const PROMOTION_CONTEXT = ["tech", "technology", "code", "api", "framework"] as const;
-const TECH_GATHERING_FORMAT = ["meetup", "user group", "workshop", "conference", "bootcamp"] as const;
+// A language or framework name needs context because it can refer to a person,
+// a place, or an ordinary word.
+const AMBIGUOUS_NAMES = [
+  "bun", "django", "elixir", "flask", "java", "python", "rails", "react", "ruby", "rust", "swift", "vue", "zig",
+] as const;
+const GENERAL_SUBJECTS = [
+  "documentation", "infrastructure", "security", "user group", "lightning talks",
+] as const;
+const contextual = new Set<string>([...AMBIGUOUS_NAMES, ...GENERAL_SUBJECTS]);
+const EXPLICIT_TOPICS = ["tech", "technology", "computer", "computing", "ai", "ml", "ux", "ui"] as const;
+const CONTEXTUAL_TOPICS = ["technical", "code", "data", "digital", "api", "apis", "cloud"] as const;
+const EVENT_FORMATS = ["meetup", "user group", "workshop", "conference", "bootcamp", "hack night"] as const;
 
 export interface TopicalVerdict {
   topical: boolean;
@@ -117,7 +120,8 @@ export interface TopicalVerdict {
 function proseOnly(text: string): string {
   return text
     .replace(/\]\([^)]*\)/g, "]")          // markdown link targets
-    .replace(/https?:\/\/\S+/g, " ")        // bare URLs
+    .replace(/https?:\/\/\S+/gi, " ")        // bare URLs
+    .replace(/(^|\s)\/(?:[^\s/]+\/)+[^\s/]+/g, " ") // file paths in imported diagnostics
     .replace(/\S+\.(com|org|net|io|dev|app|co|uk|de)\b\S*/gi, " "); // bare domains
 }
 
@@ -134,8 +138,7 @@ function mentions(haystack: string, term: string): boolean {
  *
  * @param name        the event title — weighted double
  * @param description the event body, if any
- * @param claimed     true when a DevRel(ish) group has claimed this event via
- *                    tech.devrelish.event.meta, which settles it outright
+ * @param claimed     true when a DevRel(ish) organizer has adopted this event
  */
 export function classifyEvent(
   name: string | null | undefined,
@@ -144,8 +147,8 @@ export function classifyEvent(
 ): TopicalVerdict {
   if (claimed) return { topical: true, score: 99, terms: ["claimed-by-group"] };
 
-  const title = proseOnly((name ?? "").toLowerCase());
-  const body = proseOnly((description ?? "").toLowerCase());
+  const title = proseOnly(name ?? "").replace(/\((?:atproto|at protocol) event test\)/gi, " ");
+  const body = proseOnly(description ?? "");
   const all = `${title} ${body}`;
 
   const excluded = EXCLUDE.filter((t) => mentions(all, t));
@@ -154,33 +157,48 @@ export function classifyEvent(
   }
 
   const terms: string[] = [];
+  const titleTerms = new Set<string>();
+  const bodyTerms = new Set<string>();
   let score = 0;
-  let titleScore = 0;
 
   for (const t of STRONG) {
-    if (mentions(title, t)) { score += 4; titleScore += 4; terms.push(t); }
-    else if (mentions(body, t)) { score += 2; terms.push(t); }
+    if (mentions(title, t)) {
+      score += 4;
+      terms.push(t);
+      titleTerms.add(t);
+    } else if (mentions(body, t)) {
+      score += 2;
+      terms.push(t);
+      bodyTerms.add(t);
+    }
   }
   for (const t of WEAK) {
-    if (mentions(title, t)) { score += 2; titleScore += 2; terms.push(t); }
-    else if (mentions(body, t)) { score += 1; terms.push(t); }
+    if (mentions(title, t)) {
+      score += 2;
+      terms.push(t);
+      titleTerms.add(t);
+    } else if (mentions(body, t)) {
+      score += 1;
+      terms.push(t);
+      bodyTerms.add(t);
+    }
   }
 
-  // The title must say something, and the whole record must clear 4. One strong
-  // term in the title passes on its own; a pile of passing body mentions does not.
-  const topical = titleScore >= 2 && score >= 4;
+  const bodySubjectCount = STRONG.filter((term) => !contextual.has(term) && bodyTerms.has(term)).length;
+  const techTag = /(^|[^\p{L}\p{N}])#tech(?![\p{L}\p{N}_])/iu.test(body);
+  const technologyInTitle = STRONG.some((term) => !contextual.has(term) && titleTerms.has(term)) ||
+    EXPLICIT_TOPICS.some((term) => titleTerms.has(term));
+  const titleNames = AMBIGUOUS_NAMES.filter((term) => titleTerms.has(term));
+  const namedTechGathering = titleNames.some((term) =>
+    EVENT_FORMATS.some((format) => mentions(title, `${term} ${format}`)) ||
+    bodySubjectCount > 0 ||
+    EXPLICIT_TOPICS.some((topic) => bodyTerms.has(topic)) ||
+    mentions(body, `${term} framework`));
+  const supportedTitle = CONTEXTUAL_TOPICS.some((term) => titleTerms.has(term)) &&
+    (bodySubjectCount > 0 || techTag);
+  const taggedUserGroup = techTag && titleTerms.has("user group");
+  const describedTechGathering = bodySubjectCount >= 2 && EVENT_FORMATS.some((term) => mentions(title, term));
+  const topical = score >= 4 &&
+    (technologyInTitle || namedTechGathering || supportedTitle || taggedUserGroup || describedTechGathering);
   return { topical, score, terms: terms.slice(0, 8) };
-}
-
-/** Apply an additional relevance check before announcing a community event. */
-export function isTechEventForPromotion(name: string, description: string | null) {
-  if (!classifyEvent(name, description).topical) return false;
-  const title = proseOnly(name);
-  const titleTerms = STRONG.filter((term) => mentions(title, term));
-  if (!titleTerms.length || titleTerms.some((term) => !AMBIGUOUS_PROMOTION_TERMS.has(term))) return true;
-
-  const text = `${title} ${proseOnly(description ?? "")}`;
-  return STRONG.some((term) => !AMBIGUOUS_PROMOTION_TERMS.has(term) && mentions(text, term)) ||
-    PROMOTION_CONTEXT.some((term) => mentions(text, term)) ||
-    TECH_GATHERING_FORMAT.some((term) => mentions(title, term));
 }

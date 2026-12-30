@@ -24,11 +24,11 @@ if (!url) {
 const db = createClient(url.startsWith("file:") ? { url } : { url, authToken });
 
 const rows = (
-  await db.execute(`SELECT uri, name, description, topical FROM "AtEvents"`)
+  await db.execute(`SELECT uri, cid, name, description, topical FROM "AtEvents"`)
 ).rows;
 
-const claimedRows = await db.execute(`SELECT eventUri FROM "AtEventMeta"`);
-const claimed = new Set(claimedRows.rows.map((r) => String(r.eventUri)));
+const adoptedRows = await db.execute(`SELECT atEventUri FROM "Meetups" WHERE adopted = 1 AND atEventUri IS NOT NULL`);
+const adopted = new Set(adoptedRows.rows.map((r) => String(r.atEventUri)));
 
 let changed = 0;
 let nowTopical = 0;
@@ -36,7 +36,7 @@ let nowNot = 0;
 
 for (const r of rows) {
   const before = Number(r.topical) === 1;
-  const v = classifyEvent(r.name, r.description, claimed.has(String(r.uri)));
+  const v = classifyEvent(r.name, r.description, adopted.has(String(r.uri)));
   if (v.topical === before) continue;
 
   changed++;
@@ -48,8 +48,8 @@ for (const r of rows) {
 
   if (apply) {
     await db.execute({
-      sql: `UPDATE "AtEvents" SET topical = ?, topicalScore = ?, topicalTerms = ? WHERE uri = ?`,
-      args: [v.topical ? 1 : 0, v.score, v.terms.join(", ") || null, String(r.uri)],
+      sql: `UPDATE "AtEvents" SET topical = ?, topicalScore = ?, topicalTerms = ? WHERE uri = ? AND cid = ?`,
+      args: [v.topical ? 1 : 0, v.score, v.terms.join(", ") || null, String(r.uri), String(r.cid)],
     });
   }
 }
